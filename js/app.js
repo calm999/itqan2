@@ -142,7 +142,7 @@ import {
 } from './recitation-listener.js';
 import { APP_CONFIG } from './app-config.js';
 
-const APP_VERSION = 'v20';
+const APP_VERSION = 'V2.20';
 const AUTH_KEY = APP_CONFIG.authKey;
 const IS_LOCAL_HOST = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
 const THEME_LIST = [

@@ -58,9 +58,10 @@ export const APP_CONFIG = Object.freeze({
 });
 EOF
 
-# Convert Itqan 2 title/cache prefix to Itqan 1 production title/cache prefix
-sed -i 's/إتقان 2/إتقان/g; s/Itqan 2/Itqan/g' "$ITQAN1_DIR/index.html"
-sed -i "s/itqan2-halaqah-/itqan-halaqah-/g" "$ITQAN1_DIR/sw.js"
+# Convert Itqan 2 title/cache prefix and V2.XX version tags to Itqan 1 production naming (vXX)
+sed -i -E 's/إتقان 2/إتقان/g; s/Itqan 2/Itqan/g; s/\[V2\.([0-9]+)\]/[v\1]/g; s/\?v=2\.([0-9]+)/?v=\1/g' "$ITQAN1_DIR/index.html"
+sed -i -E "s/itqan2-halaqah-/itqan-halaqah-/g; s/V2\.([0-9]+)/v\1/g; s/\?v=2\.([0-9]+)/?v=\1/g" "$ITQAN1_DIR/sw.js"
+sed -i -E "s/APP_VERSION = 'V2\.([0-9]+)'/APP_VERSION = 'v\1'/g" "$ITQAN1_DIR/js/app.js"
 
 echo "==> 5. Verifying Itqan 1 syntax & unit tests after promotion..."
 cd "$ITQAN1_DIR"
@@ -80,9 +81,9 @@ if [ -z "$(git status --porcelain)" ]; then
   exit 0
 fi
 
-APP_VER=$(grep -oE "APP_VERSION = 'v[0-9]+'" "$ITQAN1_DIR/js/app.js" | head -n 1 | cut -d"'" -f2)
+APP_VER=$(grep -oE "APP_VERSION = '[Vv][0-9]+(\.[0-9]+)?'" "$ITQAN1_DIR/js/app.js" | head -n 1 | cut -d"'" -f2)
 git add -A
-git commit -m "chore(promote): update Itqan 1 from Itqan 2 (${APP_VER:-latest})"
+git commit -m "chore(promote): update Itqan 1 from Itqan 2 ([${APP_VER:-latest}])"
 git pull --rebase origin main
 git push origin main
 
