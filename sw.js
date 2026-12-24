@@ -1,8 +1,8 @@
-const CACHE_NAME = 'itqan2-halaqah-V2.22';
+const CACHE_NAME = 'itqan2-halaqah-V2.23';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.22',
+  './styles.css?v=2.23',
   './manifest.json',
   './fonts/AmiriQuran-Arabic.woff2',
   './fonts/ScheherazadeNew-Arabic.woff2',
@@ -10,17 +10,17 @@ const ASSETS = [
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
   './data/quran-pages.json',
-  './js/app-config.js',
-  './js/quran-data.js',
-  './js/analytics.js',
-  './js/i18n.js',
-  './js/storage.js',
-  './js/excel-io.js',
-  './js/mushaf.js',
-  './js/recitation-listener.js',
-  './js/cloud-sync.js',
-  './js/backup.js',
-  './js/app.js?v=2.22',
+  './js/app-config.js?v=2.23',
+  './js/quran-data.js?v=2.23',
+  './js/analytics.js?v=2.23',
+  './js/i18n.js?v=2.23',
+  './js/storage.js?v=2.23',
+  './js/excel-io.js?v=2.23',
+  './js/mushaf.js?v=2.23',
+  './js/recitation-listener.js?v=2.23',
+  './js/cloud-sync.js?v=2.23',
+  './js/backup.js?v=2.23',
+  './js/app.js?v=2.23',
 ];
 
 self.addEventListener('install', (event) => {

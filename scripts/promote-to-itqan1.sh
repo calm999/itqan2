@@ -61,7 +61,7 @@ EOF
 # Convert Itqan 2 title/cache prefix and V2.XX version tags to Itqan 1 production naming (vXX)
 sed -i -E 's/إتقان 2/إتقان/g; s/Itqan 2/Itqan/g; s/\[V2\.([0-9]+)\]/[v\1]/g; s/\?v=2\.([0-9]+)/?v=\1/g' "$ITQAN1_DIR/index.html"
 sed -i -E "s/itqan2-halaqah-/itqan-halaqah-/g; s/V2\.([0-9]+)/v\1/g; s/\?v=2\.([0-9]+)/?v=\1/g" "$ITQAN1_DIR/sw.js"
-sed -i -E "s/APP_VERSION = 'V2\.([0-9]+)'/APP_VERSION = 'v\1'/g" "$ITQAN1_DIR/js/app.js"
+sed -i -E "s/APP_VERSION = 'V2\.([0-9]+)'/APP_VERSION = 'v\1'/g; s/\?v=2\.([0-9]+)/?v=\1/g" "$ITQAN1_DIR"/js/*.js
 
 echo "==> 5. Verifying Itqan 1 syntax & unit tests after promotion..."
 cd "$ITQAN1_DIR"
