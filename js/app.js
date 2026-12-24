@@ -142,7 +142,7 @@ import {
 } from './recitation-listener.js';
 import { APP_CONFIG } from './app-config.js';
 
-const APP_VERSION = 'V2.21';
+const APP_VERSION = 'V2.22';
 const AUTH_KEY = APP_CONFIG.authKey;
 const IS_LOCAL_HOST = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
 const THEME_LIST = [
@@ -2330,15 +2330,24 @@ function renderTeacherView() {
               const startA = Math.max(1, Math.min(maxAyah, Number(log.startAyah) || 1));
               const endA = Math.max(startA, Math.min(maxAyah, Number(log.endAyah) || maxAyah));
               const selectedCount = endA - startA + 1;
+              const ayahWord = t(ui.lang, 'ayahShort');
+              let startOptions = '';
+              for (let i = 1; i <= maxAyah; i++) {
+                startOptions += `<option value="${i}" ${i === startA ? 'selected' : ''}>${ayahWord} ${i}</option>`;
+              }
+              let endOptions = '';
+              for (let i = startA; i <= maxAyah; i++) {
+                endOptions += `<option value="${i}" ${i === endA ? 'selected' : ''}>${ayahWord} ${i}</option>`;
+              }
               return `
                 <div class="form-pair">
                   <div class="form-field">
                     <label for="log-start-ayah">${escapeHtml(t(ui.lang, 'startAyah'))}</label>
-                    <input id="log-start-ayah" class="input" type="number" min="1" max="${maxAyah}" value="${startA}" />
+                    <select id="log-start-ayah" class="select">${startOptions}</select>
                   </div>
                   <div class="form-field">
                     <label for="log-end-ayah">${escapeHtml(t(ui.lang, 'endAyah'))}</label>
-                    <input id="log-end-ayah" class="input" type="number" min="1" max="${maxAyah}" value="${endA}" />
+                    <select id="log-end-ayah" class="select">${endOptions}</select>
                   </div>
                 </div>
                 <div class="form-field full" style="margin-top: -6px;">
@@ -2348,16 +2357,6 @@ function renderTeacherView() {
                 </div>
               `;
             })()}
-            <div class="form-pair">
-              <div class="form-field">
-                <label for="log-start-page">${escapeHtml(t(ui.lang, 'startPage'))}</label>
-                <input id="log-start-page" class="input" type="number" min="1" max="604" value="${log.startPage}" />
-              </div>
-              <div class="form-field">
-                <label for="log-end-page">${escapeHtml(t(ui.lang, 'endPage'))}</label>
-                <input id="log-end-page" class="input" type="number" min="1" max="604" value="${log.endPage}" />
-              </div>
-            </div>
             <div class="form-field full">
               <label for="log-pages">${escapeHtml(t(ui.lang, 'pagesRecited'))} (${escapeHtml(t(ui.lang, 'juzLabel'))} ${pageToJuz(log.startPage)})</label>
               <input id="log-pages" class="input" type="number" step="0.25" min="0.25" max="25" value="${log.pagesRecited}" />
@@ -2484,6 +2483,16 @@ function renderTeacherView() {
           ${
             ui.teacherShowLoggerExtras
               ? `<div style="margin-top: 12px;" class="stack-sm">
+                   <div class="form-pair">
+                     <div class="form-field">
+                       <label for="log-start-page">${escapeHtml(t(ui.lang, 'startPage'))}</label>
+                       <input id="log-start-page" class="input" type="number" min="1" max="604" value="${log.startPage}" />
+                     </div>
+                     <div class="form-field">
+                       <label for="log-end-page">${escapeHtml(t(ui.lang, 'endPage'))}</label>
+                       <input id="log-end-page" class="input" type="number" min="1" max="604" value="${log.endPage}" />
+                     </div>
+                   </div>
                    <div class="form-field">
                      <label for="log-notes">${escapeHtml(t(ui.lang, 'notesLabel'))}</label>
                      <textarea id="log-notes" class="textarea" rows="2" placeholder="${escapeHtml(t(ui.lang, 'notesPlaceholder'))}">${escapeHtml(log.notes)}</textarea>
@@ -5857,50 +5866,35 @@ function bindEvents() {
   document.getElementById('log-type')?.addEventListener('change', (e) => { ui.logger.type = e.target.value; render(); });
   document.getElementById('log-surah')?.addEventListener('change', (e) => {
     const s = getSurah(e.target.value);
+    const maxAyah = s.ayahCount || 1;
     ui.logger.surahNum = s.num;
-    ui.logger.startPage = s.startPage;
-    ui.logger.endPage = Math.min(s.endPage, s.startPage + 1);
-    const ayahRange = getAyahRangeForSurahPages(s.num, ui.logger.startPage, ui.logger.endPage);
-    ui.logger.startAyah = ayahRange.startAyah;
-    ui.logger.endAyah = ayahRange.endAyah;
-    ui.logger.pagesRecited = Math.max(0.5, ui.logger.endPage - ui.logger.startPage + 1);
+    ui.logger.startAyah = 1;
+    ui.logger.endAyah = maxAyah;
+    const synced = getPageRangeForSurahAyahs(s.num, 1, maxAyah);
+    ui.logger.startPage = synced.startPage;
+    ui.logger.endPage = synced.endPage;
+    ui.logger.pagesRecited = synced.pagesRecited;
     render();
   });
 
-  const syncAyahInputsToPages = (reRender = false) => {
+  const handleAyahSelectChange = () => {
     const s = getSurah(ui.logger.surahNum);
     const maxAyah = s.ayahCount || 1;
     const rawStart = Number(document.getElementById('log-start-ayah')?.value);
     const rawEnd = Number(document.getElementById('log-end-ayah')?.value);
-    if (!Number.isFinite(rawStart) || rawStart < 1) {
-      if (!reRender) return;
-    }
     const a1 = Math.max(1, Math.min(maxAyah, rawStart || 1));
-    const a2 = Math.max(a1, Math.min(maxAyah, rawEnd || a1));
+    const a2 = Math.max(a1, Math.min(maxAyah, rawEnd || maxAyah));
     ui.logger.startAyah = a1;
     ui.logger.endAyah = a2;
     const synced = getPageRangeForSurahAyahs(s.num, a1, a2);
     ui.logger.startPage = synced.startPage;
     ui.logger.endPage = synced.endPage;
     ui.logger.pagesRecited = synced.pagesRecited;
-    if (reRender) {
-      render();
-    } else {
-      const hintEl = document.getElementById('log-ayah-range-hint');
-      if (hintEl) hintEl.textContent = t(ui.lang, 'surahAyahRangeHint', { total: maxAyah, selected: a2 - a1 + 1 });
-      const spEl = document.getElementById('log-start-page');
-      const epEl = document.getElementById('log-end-page');
-      const pgEl = document.getElementById('log-pages');
-      if (spEl) spEl.value = String(ui.logger.startPage);
-      if (epEl) epEl.value = String(ui.logger.endPage);
-      if (pgEl) pgEl.value = String(ui.logger.pagesRecited);
-    }
+    render();
   };
 
-  document.getElementById('log-start-ayah')?.addEventListener('input', () => syncAyahInputsToPages(false));
-  document.getElementById('log-start-ayah')?.addEventListener('change', () => syncAyahInputsToPages(true));
-  document.getElementById('log-end-ayah')?.addEventListener('input', () => syncAyahInputsToPages(false));
-  document.getElementById('log-end-ayah')?.addEventListener('change', () => syncAyahInputsToPages(true));
+  document.getElementById('log-start-ayah')?.addEventListener('change', handleAyahSelectChange);
+  document.getElementById('log-end-ayah')?.addEventListener('change', handleAyahSelectChange);
 
   document.getElementById('log-start-page')?.addEventListener('input', (e) => {
     const val = Math.max(1, Math.min(604, Number(e.target.value) || 1));
