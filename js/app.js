@@ -1,4 +1,4 @@
-import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.23';
+import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.24';
 import {
   MISTAKE_WEIGHTS,
   calcWeightedMistakes,
@@ -11,8 +11,8 @@ import {
   encodeParentSnapshot,
   decodeParentSnapshot,
   getMasteryBand,
-} from './analytics.js?v=2.23';
-import { t, formatDate } from './i18n.js?v=2.23';
+} from './analytics.js?v=2.24';
+import { t, formatDate } from './i18n.js?v=2.24';
 import {
   REGIONS,
   ALL_REGION_IDS,
@@ -74,7 +74,7 @@ import {
   saveDbFileHandle,
   loadDbFileHandle,
   clearDbFileHandle,
-} from './storage.js?v=2.23';
+} from './storage.js?v=2.24';
 import {
   STAGES,
   getStageLabel,
@@ -87,7 +87,7 @@ import {
   importWorkbookToState,
   rowsToTsv,
   bytesToBase64,
-} from './excel-io.js?v=2.23';
+} from './excel-io.js?v=2.24';
 import {
   EXPECTED_QURAN_SHA256,
   QURAN_RECITERS,
@@ -103,7 +103,7 @@ import {
   estimateAyahAtProgress,
   estimateProgressForAyah,
   getNextAyahInMushaf,
-} from './mushaf.js?v=2.23';
+} from './mushaf.js?v=2.24';
 import {
   SUPABASE_SETUP_SQL,
   loadCloudConfig,
@@ -112,7 +112,7 @@ import {
   encodeCloudSyncLink,
   decodeCloudSyncToken,
   createCloudSyncController,
-} from './cloud-sync.js?v=2.23';
+} from './cloud-sync.js?v=2.24';
 import {
   GITHUB_BACKUP_WORKFLOW_YAML,
   getLocalTodayDateStr,
@@ -132,17 +132,17 @@ import {
   buildDailyBackupEmailSummary,
   sendBackupViaWebhookOrEmailJS,
   recordBackupLog,
-} from './backup.js?v=2.23';
+} from './backup.js?v=2.24';
 import {
   normalizeQuranWord,
   buildPageWordStream,
   alignRecitationToPage,
   isSpeechRecognitionSupported,
   createSpeechListener,
-} from './recitation-listener.js?v=2.23';
-import { APP_CONFIG } from './app-config.js?v=2.23';
+} from './recitation-listener.js?v=2.24';
+import { APP_CONFIG } from './app-config.js?v=2.24';
 
-const APP_VERSION = 'V2.23';
+const APP_VERSION = 'V2.24';
 const AUTH_KEY = APP_CONFIG.authKey;
 const IS_LOCAL_HOST = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
 const THEME_LIST = [
@@ -2001,6 +2001,15 @@ function renderMushafView() {
                             )
                             .join('')}
                           <button type="button" class="btn btn-sm ${ui.activeMistakeBrush === 'clear' ? 'btn-primary' : ''}" data-brush="clear">${escapeHtml(t(ui.lang, 'mistakeBrushClear'))}</button>
+                          ${
+                            focusStudent &&
+                            canEditStudentProgress(state, ui.authUser, focusStudent.id) &&
+                            Object.keys(focusStudent.mushafMistakes?.[String(ui.mushafPage)] || {}).length > 0
+                              ? `<button type="button" class="btn btn-sm" style="color:var(--danger);" data-clear-page-mistakes="${focusStudent.id}" data-page="${ui.mushafPage}">
+                                   ${escapeHtml(t(ui.lang, 'clearPageMistakesBtn'))} (${Object.keys(focusStudent.mushafMistakes[String(ui.mushafPage)]).length})
+                                 </button>`
+                              : ''
+                          }
                         </div>`
                      : `<span class="muted" style="font-size: 12px;">${escapeHtml(t(ui.lang, 'clickAnyAyahToPlay'))}</span>`
                  }
@@ -2418,6 +2427,13 @@ function renderTeacherView() {
                          .map(([k, w]) => `<button type="button" class="btn btn-sm ${ui.activeMistakeBrush === k ? 'btn-primary' : ''}" data-brush="${k}">${escapeHtml(t(ui.lang, `mistakes.${k}`))} (${w.toFixed(2)})</button>`)
                          .join('')}
                        <button type="button" class="btn btn-sm ${ui.activeMistakeBrush === 'clear' ? 'btn-primary' : ''}" data-brush="clear">${escapeHtml(t(ui.lang, 'mistakeBrushClear'))}</button>
+                       ${
+                         currentPageErrors.length > 0 && canEditStudentProgress(state, ui.authUser, selectedStudent.id)
+                           ? `<button type="button" class="btn btn-sm" style="color:var(--danger);" data-clear-page-mistakes="${selectedStudent.id}" data-page="${log.startPage}">
+                                ${escapeHtml(t(ui.lang, 'clearPageMistakesBtn'))} (${currentPageErrors.length})
+                              </button>`
+                           : ''
+                       }
                        ${Object.keys(ui.markedAyahs || {}).length > 0 ? `<button type="button" class="btn btn-sm" id="clear-marked-ayahs-btn">${escapeHtml(t(ui.lang, 'clearMarkedAyahsBtn'))}</button>` : ''}
                      </div>
                    </div>
@@ -5380,8 +5396,9 @@ function bindEvents() {
     });
 
     scopeRoot.querySelectorAll('[data-mark-ayah]').forEach((el) => {
-      el.addEventListener('click', () => {
+      el.addEventListener('click', async () => {
         const key = el.dataset.markAyah;
+        const pageNum = Number(el.dataset.pageNum) || null;
         const brush = ui.activeMistakeBrush;
         const prev = ui.markedAyahs[key];
         if (prev) {
@@ -5389,6 +5406,18 @@ function bindEvents() {
         }
         if (brush === 'clear' || prev === brush) {
           delete ui.markedAyahs[key];
+          if (brush === 'clear') {
+            const targetSid = ui.logger.studentId || ui.selectedStudentId;
+            if (targetSid && canEditStudentProgress(state, ui.authUser, targetSid)) {
+              const removed =
+                clearStudentMushafMistake(state, targetSid, pageNum, key) ||
+                clearStudentMushafMistake(state, targetSid, null, key);
+              if (removed) {
+                await saveState(state);
+                showToast(t(ui.lang, 'mistakeClearedToast'));
+              }
+            }
+          }
         } else {
           ui.markedAyahs[key] = brush;
           ui.logger.mistakes[brush] = (ui.logger.mistakes[brush] || 0) + 1;
@@ -5509,7 +5538,32 @@ function bindEvents() {
   });
 
   document.querySelectorAll('[data-brush]').forEach((btn) => {
-    btn.addEventListener('click', () => { ui.activeMistakeBrush = btn.dataset.brush; render(); });
+    btn.addEventListener('click', () => {
+      ui.activeMistakeBrush = btn.dataset.brush;
+      if (ui.role === 'teacher') ui.loggerMushafClickMode = 'mark';
+      else if (ui.role === 'mushaf') ui.mushafClickMode = 'mark';
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-clear-page-mistakes]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const studentId = btn.dataset.clearPageMistakes;
+      const pageNum = btn.dataset.page;
+      if (!studentId || !pageNum) return;
+      if (!canEditStudentProgress(state, ui.authUser, studentId)) {
+        showToast(t(ui.lang, 'differentCircleBlockedToast'));
+        return;
+      }
+      const st = state.students.find((x) => x.id === studentId);
+      const pKey = String(pageNum);
+      if (st?.mushafMistakes?.[pKey]) {
+        delete st.mushafMistakes[pKey];
+        await saveState(state);
+        showToast(t(ui.lang, 'pageMistakesClearedToast'));
+        render();
+      }
+    });
   });
 
   document.getElementById('clear-marked-ayahs-btn')?.addEventListener('click', () => {

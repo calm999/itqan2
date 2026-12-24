@@ -1,5 +1,5 @@
 // Bilingual Arabic (RTL) & English (LTR) translations
-import { APP_CONFIG } from './app-config.js?v=2.23';
+import { APP_CONFIG } from './app-config.js?v=2.24';
 
 export const I18N = {
   ar: {
@@ -268,6 +268,8 @@ export const I18N = {
     openLastStudentPageBtn: '📖 فتح آخر صفحة للطالب',
     clearMistakeBtn: '✓ تم الإتقان (مسح)',
     mistakeClearedToast: 'تم مسح الخطأ بعد الإتقان ✓',
+    clearPageMistakesBtn: '🧹 مسح أخطاء الصفحة',
+    pageMistakesClearedToast: 'تم مسح جميع التأشيرات السابقة في هذه الصفحة ✓',
     mistakeBrushClear: '🧹 مسح التأشير',
     clearMarkedAyahsBtn: 'مسح تحديدات الجلسة',
     ayahErrorsSavedLabel: 'آيات محددة بالأخطاء',
@@ -920,6 +922,8 @@ export const I18N = {
     openLastStudentPageBtn: '📖 Open Student Last Page',
     clearMistakeBtn: '✓ Mastered (Clear)',
     mistakeClearedToast: 'Mistake cleared after mastery ✓',
+    clearPageMistakesBtn: '🧹 Clear Page Marks',
+    pageMistakesClearedToast: 'Cleared all saved marks on this page ✓',
     mistakeBrushClear: '🧹 Clear Mark',
     clearMarkedAyahsBtn: 'Clear Session Marks',
     ayahErrorsSavedLabel: 'Marked Ayah Mistakes',
