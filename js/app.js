@@ -142,7 +142,7 @@ import {
 } from './recitation-listener.js';
 import { APP_CONFIG } from './app-config.js';
 
-const APP_VERSION = 'v19';
+const APP_VERSION = 'v20';
 const AUTH_KEY = APP_CONFIG.authKey;
 const IS_LOCAL_HOST = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
 const THEME_LIST = [
@@ -173,18 +173,31 @@ const ui = {
   parentStudentId: '',
   teacherCircleFilter: '',
   teacherStageFilter: 'all',
+  teacherSubTab: 'students', // 'students' | 'logger' | 'more'
+  teacherSearch: '',
+  teacherShowSubgroupTeachers: false,
+  teacherShowLoggerExtras: false,
   teacherShowRecentLogs: false,
   teacherShowExams: false,
   teacherShowRequests: false,
   teacherShowLoggerCalc: false,
   teacherShowCardDetails: false,
+  supervisorSubTab: 'students', // 'students' | 'circles' | 'staff' | 'requests' | 'tools'
+  supervisorShowFullDetails: false,
+  supervisorShowCredentials: false,
   supervisorFilter: 'all',
   supervisorRegionFilter: 'all',
   supervisorCircleFilter: 'all',
   supervisorStageFilter: 'all',
   supervisorSearch: '',
+  studentSubTab: 'mushaf', // 'mushaf' | 'map' | 'record'
+  adminSubTab: 'users', // 'users' | 'colors' | 'dev'
+  adminShowUserDetails: false,
   adminCatFilter: 'all',
   adminUserSearch: '',
+  parentShowRecitations: false,
+  studentRecordTab: 'overview', // 'overview' | 'sessions' | 'mistakes' | 'exams'
+  studentRecordShowLogin: false,
   addUserLevel: 2,
   modalJuzNum: null,
   modal: null,
@@ -1969,6 +1982,11 @@ function renderMushafView() {
 
 // ---------------- TEACHER VIEW (DEFAULT OWN HALAQAH + CROSS-HALAQAH SWITCHER + SUB-SECTIONS) ----------------
 
+function getNameInitial(name) {
+  const clean = String(name || '').trim();
+  return clean ? clean.charAt(0) : '•';
+}
+
 function renderTeacherView() {
   const scoped = getScope();
   const isTeacher = ui.authUser.role === 'teacher';
@@ -1981,9 +1999,13 @@ function renderTeacherView() {
   const isReadOnlyOther = isTeacher && scoped.isReadOnlyView;
   const ownStudents = state.students.filter((s) => ownCircleIds.has(s.circleId));
 
-  // Filter displayed students by stage
+  const qSearch = String(ui.teacherSearch || '').trim().toLowerCase();
   const visibleStudents = scoped.students.filter((st) => {
     if (ui.teacherStageFilter !== 'all' && (st.stage || 'primary') !== ui.teacherStageFilter) return false;
+    if (qSearch) {
+      const hay = `${st.nameAr || ''} ${st.nameEn || ''}`.toLowerCase();
+      if (!hay.includes(qSearch)) return false;
+    }
     return true;
   });
 
@@ -2002,12 +2024,17 @@ function renderTeacherView() {
   const selectedSubTeacher = selectedCircle && selectedStudent ? getSubgroupTeacher(selectedCircle, selectedStudent.stage || 'primary') : null;
   const isSubstituteMode = isTeacher && selectedStudent && selectedSubTeacher && selectedSubTeacher.id !== ui.authUser.id;
 
+  const activeSubTab =
+    ui.teacherSubTab === 'logger' && (isReadOnlyOther || !selectedStudent)
+      ? 'students'
+      : ui.teacherSubTab || 'students';
+
   const draftWeighted = calcWeightedMistakes(log.mistakes);
   const draftDensity = calcErrorDensity(draftWeighted, log.pagesRecited);
   const draftMastery = calcMasteryScore(draftDensity);
   const draftBand = getMasteryBand(draftMastery);
 
-  const hypotheticalSession = selectedStudent
+  const hypotheticalSession = selectedStudent && activeSubTab === 'logger' && ui.teacherShowLoggerCalc
     ? {
         id: '__draft__',
         studentId: selectedStudent.id,
@@ -2021,7 +2048,7 @@ function renderTeacherView() {
         mistakes: { ...log.mistakes },
       }
     : null;
-  const projected = selectedStudent
+  const projected = hypotheticalSession
     ? calcStudentAnalytics(selectedStudent, [hypotheticalSession, ...state.sessions], state.attendance)
     : null;
   const estLabel =
@@ -2044,227 +2071,157 @@ function renderTeacherView() {
 
   const myRequests = getVisibleRequests();
 
-  // Order circles in switcher: teacher's own supervised circle(s) first, then other circles
   const orderedCircles = isTeacher
     ? [...allCircles.filter((c) => ownCircleIds.has(c.id)), ...allCircles.filter((c) => !ownCircleIds.has(c.id))]
     : allCircles;
 
   return `
     <section class="stack-md">
-      <!-- Phone-Friendly Quick Section Jump Bar -->
-      <div class="quick-nav-strip no-print">
-        <button type="button" class="quick-nav-chip" data-scroll-target="teacher-roster-section">👥 ${escapeHtml(t(ui.lang, 'quickNavAttendance'))}</button>
-        <button type="button" class="quick-nav-chip" data-scroll-target="recitation-form">📝 ${escapeHtml(t(ui.lang, 'quickNavLogger'))}</button>
-        <button type="button" class="quick-nav-chip" data-scroll-target="teacher-exams-section">🏅 ${escapeHtml(t(ui.lang, 'quickNavExams'))} (${scopedExams.length})</button>
-        ${isTeacher ? `<button type="button" class="quick-nav-chip" data-scroll-target="teacher-requests-section">📨 ${escapeHtml(t(ui.lang, 'quickNavRequests'))} (${myRequests.length})</button>` : ''}
-      </div>
+      <input type="file" id="teacher-import-file-input" accept=".xlsx,.csv,.tsv,.docx,.doc,.txt,.json" style="display:none;" />
 
-      <!-- Halaqah Selector, Teacher Actions & Sub-Sections Card -->
-      <div class="card" id="teacher-roster-section">
-        <div class="card-header">
-          <div>
-            <h2 class="card-title">
-              ${escapeHtml(activeCircleObj ? getCircleName(activeCircleObj) : t(ui.lang, 'allCircles'))}
+      <!-- Compact Circle Header + Switcher -->
+      <div class="card" style="padding: 14px 16px;">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <div style="min-width:0;">
+            <div class="row-wrap" style="gap:6px;">
+              <h2 class="card-title" style="font-size:16px;">${escapeHtml(activeCircleObj ? getCircleName(activeCircleObj) : t(ui.lang, 'allCircles'))}</h2>
               ${activeCircleObj ? regionBadge(activeCircleObj.region) : ''}
-              ${
-                isTeacher
-                  ? isReadOnlyOther
-                    ? `<span class="badge badge-needsReview" style="margin-inline-start:6px;">${escapeHtml(t(ui.lang, 'viewOnlyCircleTag'))}</span>`
-                    : ui.teacherCircleFilter === 'all'
-                      ? ''
-                      : `<span class="badge badge-excellent" style="margin-inline-start:6px;">${escapeHtml(t(ui.lang, 'mySupervisedCircleTag'))}</span>`
-                  : ''
-              }
-            </h2>
-            <p class="muted" style="margin: 2px 0 0;">${escapeHtml(t(ui.lang, 'dailyAttendance'))} — ${escapeHtml(formatDate(todayIso(), ui.lang))}</p>
+              ${isReadOnlyOther ? `<span class="badge badge-needsReview">${escapeHtml(t(ui.lang, 'viewOnlyCircleTag'))}</span>` : ''}
+            </div>
+            <div class="muted" style="font-size:12px; margin-top:2px;">${escapeHtml(formatDate(todayIso(), ui.lang))} · ${scoped.students.length} ${escapeHtml(t(ui.lang, 'studentsCountUnit'))}</div>
           </div>
-          <div class="row-wrap">
-            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600;">
-              <span>${escapeHtml(t(ui.lang, 'switchCircleLabel'))}</span>
-              <select id="teacher-circle-filter" class="select" style="width:auto; padding: 6px 10px; font-size: 12px;">
-                ${orderedCircles
-                  .map((c) => {
-                    const cnt = state.students.filter((s) => s.circleId === c.id).length;
-                    const tag = isTeacher ? (ownCircleIds.has(c.id) ? '★ ' : '👁 ') : '';
-                    return `<option value="${c.id}" ${ui.teacherCircleFilter === c.id ? 'selected' : ''}>${escapeHtml(tag + getCircleName(c))} [${escapeHtml(regionText(c.region))}] (${cnt})</option>`;
-                  })
-                  .join('')}
-                <option value="all" ${ui.teacherCircleFilter === 'all' ? 'selected' : ''}>${escapeHtml((isTeacher ? '👁 ' : '') + t(ui.lang, 'allCircles'))} (${scoped.allCircles.reduce((sum, c) => sum + state.students.filter((s) => s.circleId === c.id).length, 0)})</option>
-              </select>
-            </label>
-            <input type="file" id="teacher-import-file-input" accept=".xlsx,.csv,.tsv,.docx,.doc,.txt,.json" style="display:none;" />
-            <button class="btn btn-sm" id="teacher-export-excel-btn" type="button">${escapeHtml(t(ui.lang, 'teacherExportExcelBtn'))}</button>
-            <button class="btn btn-sm" id="teacher-export-word-btn" type="button">${escapeHtml(t(ui.lang, 'teacherExportWordBtn'))}</button>
+          <div class="row-wrap" style="gap:6px;">
+            <select id="teacher-circle-filter" class="select" style="width:auto; max-width:210px; padding:6px 10px; font-size:12.5px; min-height:38px;" aria-label="${escapeHtml(t(ui.lang, 'switchCircleLabel'))}">
+              ${orderedCircles
+                .map((c) => {
+                  const cnt = state.students.filter((s) => s.circleId === c.id).length;
+                  const tag = isTeacher ? (ownCircleIds.has(c.id) ? '★ ' : '👁 ') : '';
+                  return `<option value="${c.id}" ${ui.teacherCircleFilter === c.id ? 'selected' : ''}>${escapeHtml(tag + getCircleName(c))} (${cnt})</option>`;
+                })
+                .join('')}
+              <option value="all" ${ui.teacherCircleFilter === 'all' ? 'selected' : ''}>${escapeHtml((isTeacher ? '👁 ' : '') + t(ui.lang, 'allCircles'))}</option>
+            </select>
             ${
               !isReadOnlyOther
-                ? `<button class="btn btn-gold btn-sm" id="teacher-import-file-btn" type="button">${escapeHtml(t(ui.lang, 'teacherImportExcelWordBtn'))}</button>
-                   <button class="btn btn-sm" id="mark-all-present-btn" type="button">${ICONS.check} ${escapeHtml(t(ui.lang, 'markAllPresent'))}</button>
-                   <button class="btn btn-primary btn-sm" id="teacher-add-student-btn" type="button">+ ${escapeHtml(t(ui.lang, 'addStudentBtn'))}</button>
-                   <button class="btn btn-gold btn-sm" id="open-add-exam-btn" type="button">${escapeHtml(t(ui.lang, 'addExamBtn'))}</button>`
+                ? `<button class="btn btn-primary btn-sm" id="teacher-add-student-btn" type="button">+ ${escapeHtml(t(ui.lang, 'addStudentBtn'))}</button>`
                 : `<button class="btn btn-primary btn-sm" id="back-to-my-circle-btn" type="button">${escapeHtml(t(ui.lang, 'backToMyCircleBtn'))}</button>`
             }
-            ${isTeacher ? `<button class="btn btn-sm" id="open-send-request-btn" type="button">${escapeHtml(t(ui.lang, 'sendRequestBtn'))}</button>` : ''}
-            <button class="btn btn-sm" id="toggle-card-details-btn" type="button">${escapeHtml(ui.teacherShowCardDetails ? t(ui.lang, 'hideCardDetailsBtn') : t(ui.lang, 'showCardDetailsBtn'))}</button>
           </div>
         </div>
+      </div>
 
+      <!-- Mobile-First 3-Tab Segmented Switcher -->
+      <div class="app-seg-tabs no-print" role="tablist">
+        <button type="button" class="app-seg-tab ${activeSubTab === 'students' ? 'active' : ''}" data-teacher-subtab="students">
+          <span>👥 ${escapeHtml(t(ui.lang, 'tabStudents'))}</span>
+          <span class="app-seg-badge">${scoped.students.length}</span>
+        </button>
         ${
-          isReadOnlyOther
-            ? `<div style="margin-bottom: 12px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--gold); background: var(--gold-soft); font-size: 12.5px; font-weight: 600; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
-                 <span>👁 ${escapeHtml(t(ui.lang, 'otherCircleBanner', { circle: activeCircleObj ? getCircleName(activeCircleObj) : t(ui.lang, 'allCircles') }))}</span>
-               </div>`
+          !isReadOnlyOther && selectedStudent
+            ? `<button type="button" class="app-seg-tab ${activeSubTab === 'logger' ? 'active' : ''}" data-teacher-subtab="logger">
+                 <span>📝 ${escapeHtml(t(ui.lang, 'tabRecite'))}</span>
+               </button>`
             : ''
         }
-
-        <!-- Sub-Section Filter Pills for Active Halaqah -->
-        <div class="row-wrap" style="margin-bottom: 14px; align-items:center;">
-          <span class="muted" style="font-size:12px; font-weight:700;">${escapeHtml(t(ui.lang, 'subSectionsLabel'))}</span>
-          <button type="button" class="btn btn-sm ${ui.teacherStageFilter === 'all' ? 'btn-primary' : ''}" data-teacher-stage-btn="all">${escapeHtml(t(ui.lang, 'allStages'))} (${stageCounts.all})</button>
-          ${STAGES.map(
-            (sg) => `<button type="button" class="btn btn-sm ${ui.teacherStageFilter === sg.id ? 'btn-primary' : ''}" data-teacher-stage-btn="${sg.id}">${escapeHtml(stageText(sg.id))} (${stageCounts[sg.id]})</button>`
-          ).join('')}
-        </div>
-
-        <!-- Students Grouped by Halaqah & Sub-Section (with Same-Circle Subgroup Teacher Assignment) -->
-        <div class="stack-md">
-          ${activeCircles
-            .map((circle) => {
-              const circleStudents = visibleStudents.filter((s) => s.circleId === circle.id);
-              const canEditCircle = !isTeacher || ownCircleIds.has(circle.id);
-              const stagesToShow = ui.teacherStageFilter === 'all' ? STAGES : STAGES.filter((sg) => sg.id === ui.teacherStageFilter);
-              return `
-                <div style="border:1px solid var(--border); border-radius:12px; padding:12px; background:var(--surface-subtle);">
-                  <div class="row-between" style="margin-bottom:10px; flex-wrap:wrap; gap:6px;">
-                    <div class="row-wrap" style="gap:6px;">
-                      <strong>${escapeHtml(getCircleName(circle))}</strong>
-                      ${regionBadge(circle.region)}
-                      <span class="muted" style="font-weight:500;">(${escapeHtml(getTeacherName(circle))})</span>
-                    </div>
-                    <div class="row-wrap">
-                      ${STAGES.map((sg) => {
-                        const c = state.students.filter((s) => s.circleId === circle.id && (s.stage || 'primary') === sg.id).length;
-                        return `<span class="stage-pill stage-pill-${sg.id}">${escapeHtml(stageText(sg.id))}: ${c}</span>`;
-                      }).join('')}
-                    </div>
-                  </div>
-                  <div class="stack-sm">
-                    ${stagesToShow
-                      .map((sg) => {
-                        const subStudents = circleStudents.filter((s) => (s.stage || 'primary') === sg.id);
-                        const subTeacher = getSubgroupTeacher(circle, sg.id);
-                        if (subStudents.length === 0 && !canEditCircle) return '';
-                        return `
-                          <div style="border:1px dashed var(--border); border-radius:10px; padding:9px 10px; background:var(--surface);">
-                            <div class="row-between" style="margin-bottom:8px; flex-wrap:wrap; gap:6px;">
-                              <div style="font-size:12px; font-weight:700; display:flex; align-items:center; gap:6px;">
-                                ${stageBadge(sg.id)}
-                                <span class="muted">(${subStudents.length} ${escapeHtml(t(ui.lang, 'studentsCountUnit'))})</span>
-                              </div>
-                              ${
-                                canEditCircle
-                                  ? `<label style="display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:600;">
-                                       <span class="muted">${escapeHtml(t(ui.lang, 'subgroupTeacherLabel'))}</span>
-                                       <select class="select" style="width:auto; padding:3px 8px; font-size:11.5px; min-height:30px;" data-assign-subgroup-circle="${circle.id}" data-assign-subgroup-stage="${sg.id}">
-                                         <option value="">${escapeHtml(t(ui.lang, 'unassigned'))}</option>
-                                         ${state.teachers
-                                           .map((tr) => `<option value="${tr.id}" ${(subTeacher?.id || '') === tr.id ? 'selected' : ''}>${escapeHtml(ui.lang === 'ar' ? tr.nameAr : tr.nameEn)}</option>`)
-                                           .join('')}
-                                       </select>
-                                     </label>`
-                                  : `<span class="muted" style="font-size:11.5px;">${escapeHtml(t(ui.lang, 'subgroupTeacherLabel'))} <strong>${subTeacher ? escapeHtml(ui.lang === 'ar' ? subTeacher.nameAr : subTeacher.nameEn) : escapeHtml(t(ui.lang, 'unassigned'))}</strong></span>`
-                              }
-                            </div>
-                            ${
-                              subStudents.length === 0
-                                ? `<div class="muted" style="font-size:11.5px;">—</div>`
-                                : `<div class="attendance-grid">
-                                      ${subStudents
-                                        .map((st) => {
-                                          const status = todayAtt[st.id] || 'present';
-                                          const an = ui.teacherShowCardDetails ? calcStudentAnalytics(st, state.sessions, state.attendance) : null;
-                                          const isSelectedInLogger = log.studentId === st.id;
-                                          const stErrCount = ui.teacherShowCardDetails ? getStudentMistakePages(st).reduce((s, g) => s + g.count, 0) : 0;
-                                          return `
-                                            <div class="att-row" style="${isSelectedInLogger && canEditCircle ? 'border-color: var(--primary); box-shadow: 0 0 0 2px rgba(15, 110, 86, 0.22);' : ''}">
-                                              <div class="att-header">
-                                                <div class="att-name" title="${escapeHtml(getStudentName(st))}">${escapeHtml(getStudentName(st))}</div>
-                                                ${
-                                                  canEditCircle
-                                                    ? `<button class="att-btn att-${status}" data-att-student="${st.id}" type="button">${escapeHtml(t(ui.lang, `attendanceStatus.${status}`))}</button>`
-                                                    : `<span class="att-btn att-${status}">${escapeHtml(t(ui.lang, `attendanceStatus.${status}`))}</span>`
-                                                }
-                                              </div>
-                                              ${
-                                                ui.teacherShowCardDetails && an
-                                                  ? `<div class="att-meta">
-                                                       <span>${escapeHtml(t(ui.lang, 'juzLabel'))} ${an.activeJuz.num}</span>
-                                                       <span>· ${an.overallMasteryScore}%</span>
-                                                       ${st.lastRecitationPage > 0 ? `<span>· 📖 ص ${st.lastRecitationPage}</span>` : ''}
-                                                       ${stErrCount > 0 ? `<span style="color:var(--danger); font-weight:700;">· ⚠ ${stErrCount}</span>` : ''}
-                                                     </div>`
-                                                  : ''
-                                              }
-                                              ${
-                                                canEditCircle
-                                                  ? `<div class="att-actions">
-                                                       <button class="btn btn-sm att-followup-btn ${isSelectedInLogger ? 'btn-primary' : ''}" data-followup-student="${st.id}" type="button">${escapeHtml(t(ui.lang, 'followUpBtn'))}</button>
-                                                       <button class="btn btn-sm" data-open-student-record="${st.id}" type="button">${escapeHtml(t(ui.lang, 'studentPastRecordBtn'))}</button>
-                                                       <select class="select" style="width:auto; max-width:120px; padding:4px 8px; font-size:11.5px; min-height:32px;" title="${escapeHtml(t(ui.lang, 'moveSubgroupLabel'))}" data-move-subgroup-student="${st.id}">
-                                                         ${STAGES.map((opt) => `<option value="${opt.id}" ${(st.stage || 'primary') === opt.id ? 'selected' : ''}>${escapeHtml(stageText(opt.id))}</option>`).join('')}
-                                                       </select>
-                                                       <button type="button" class="btn btn-sm" data-send-report-student="${st.id}" title="${escapeHtml(t(ui.lang, 'sendReportBtn'))}">📤</button>
-                                                     </div>`
-                                                  : `<div class="att-actions">
-                                                       <button class="btn btn-sm att-followup-btn" data-open-student-record="${st.id}" type="button">${escapeHtml(t(ui.lang, 'studentPastRecordBtn'))}</button>
-                                                       <button type="button" class="btn btn-sm att-followup-btn" data-goto-student="${st.id}">${escapeHtml(t(ui.lang, 'viewMap'))}</button>
-                                                     </div>`
-                                              }
-                                            </div>
-                                          `;
-                                        })
-                                        .join('')}
-                                  </div>`
-                            }
-                          </div>
-                        `;
-                      })
-                      .join('')}
-                  </div>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
+        <button type="button" class="app-seg-tab ${activeSubTab === 'more' ? 'active' : ''}" data-teacher-subtab="more">
+          <span>⋯ ${escapeHtml(t(ui.lang, 'tabMoreTools'))}</span>
+        </button>
       </div>
 
       ${
-        !isReadOnlyOther && selectedStudent
+        isReadOnlyOther
+          ? `<div style="padding: 9px 12px; border-radius: 12px; border: 1px solid var(--gold); background: var(--gold-soft); font-size: 12.5px; font-weight: 600;">
+               👁 ${escapeHtml(t(ui.lang, 'otherCircleBanner', { circle: activeCircleObj ? getCircleName(activeCircleObj) : t(ui.lang, 'allCircles') }))}
+             </div>`
+          : ''
+      }
+
+      ${
+        activeSubTab === 'students'
           ? `
-      <div class="stack-md">
+        <!-- TAB 1: CLEAN MINIMAL STUDENTS LIST -->
+        <div class="stack-sm" id="teacher-roster-section">
+          <div class="app-search-row">
+            <input type="search" id="teacher-search-input" class="app-search-input" placeholder="🔍 ${escapeHtml(t(ui.lang, 'searchStudentsShort'))}" value="${escapeHtml(ui.teacherSearch || '')}" />
+            <button class="btn btn-sm" id="toggle-card-details-btn" type="button" style="flex-shrink:0;">
+              ${escapeHtml(ui.teacherShowCardDetails ? t(ui.lang, 'hideFullDetailsBtn') : t(ui.lang, 'showFullDetailsBtn'))}
+            </button>
+          </div>
+
+          <div class="app-pill-strip">
+            <button type="button" class="btn btn-sm ${ui.teacherStageFilter === 'all' ? 'btn-primary' : ''}" data-teacher-stage-btn="all">${escapeHtml(t(ui.lang, 'allStages'))} (${stageCounts.all})</button>
+            ${STAGES.map(
+              (sg) => `<button type="button" class="btn btn-sm ${ui.teacherStageFilter === sg.id ? 'btn-primary' : ''}" data-teacher-stage-btn="${sg.id}">${escapeHtml(stageText(sg.id))} (${stageCounts[sg.id]})</button>`
+            ).join('')}
+          </div>
+
+          ${
+            visibleStudents.length === 0
+              ? `<div class="card" style="text-align:center; padding:28px 16px;"><p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noStudentsEmpty'))}</p></div>`
+              : `<div class="student-clean-list">
+                   ${visibleStudents
+                     .map((st) => {
+                       const status = todayAtt[st.id] || 'present';
+                       const canEditCircle = !isTeacher || ownCircleIds.has(st.circleId);
+                       const isSelectedInLogger = log.studentId === st.id;
+                       const an = ui.teacherShowCardDetails ? calcStudentAnalytics(st, state.sessions, state.attendance) : null;
+                       const stErrCount = ui.teacherShowCardDetails ? getStudentMistakePages(st).reduce((s, g) => s + g.count, 0) : 0;
+                       const stCircle = activeCircles.length > 1 ? getCircle(st.circleId) : null;
+                       const stName = getStudentName(st);
+                       return `
+                         <div class="student-clean-row ${isSelectedInLogger && canEditCircle ? 'is-selected' : ''}">
+                           <div class="student-row-main">
+                             <div class="student-avatar stage-${escapeHtml(st.stage || 'primary')}">${escapeHtml(getNameInitial(stName))}</div>
+                             <div class="student-row-info">
+                               <div class="student-row-name" title="${escapeHtml(stName)}">${escapeHtml(stName)}</div>
+                               <div class="student-row-sub">
+                                 ${stageBadge(st.stage)}
+                                 ${stCircle ? `<span>${escapeHtml(getCircleName(stCircle))}</span>` : ''}
+                                 ${
+                                   ui.teacherShowCardDetails && an
+                                     ? `<span>· ${escapeHtml(t(ui.lang, 'juzLabel'))} ${an.activeJuz.num} · ${an.overallMasteryScore}%${st.lastRecitationPage > 0 ? ` · ص ${st.lastRecitationPage}` : ''}${stErrCount > 0 ? ` · <strong style="color:var(--danger);">⚠ ${stErrCount}</strong>` : ''}</span>`
+                                     : ''
+                                 }
+                               </div>
+                             </div>
+                             ${
+                               canEditCircle
+                                 ? `<button class="att-btn att-${status}" data-att-student="${st.id}" type="button">${escapeHtml(t(ui.lang, `attendanceStatus.${status}`))}</button>`
+                                 : `<span class="att-btn att-${status}">${escapeHtml(t(ui.lang, `attendanceStatus.${status}`))}</span>`
+                             }
+                           </div>
+                           <div class="student-row-actions">
+                             ${
+                               canEditCircle
+                                 ? `<button class="btn btn-sm ${isSelectedInLogger ? 'btn-primary' : 'btn-primary'}" data-followup-student="${st.id}" type="button">📝 ${escapeHtml(t(ui.lang, 'followUpBtn'))}</button>
+                                    <button class="btn btn-sm" data-open-student-record="${st.id}" type="button">${escapeHtml(t(ui.lang, 'studentPastRecordBtn'))}</button>`
+                                 : `<button class="btn btn-sm" data-open-student-record="${st.id}" type="button">${escapeHtml(t(ui.lang, 'studentPastRecordBtn'))}</button>
+                                    <button class="btn btn-sm" data-goto-student="${st.id}" type="button">${escapeHtml(t(ui.lang, 'viewMap'))}</button>`
+                             }
+                           </div>
+                         </div>
+                       `;
+                     })
+                     .join('')}
+                 </div>`
+          }
+        </div>`
+          : activeSubTab === 'logger' && !isReadOnlyOther && selectedStudent
+            ? `
+        <!-- TAB 2: FOCUSED THUMB-FRIENDLY RECITATION LOGGER -->
         <form class="card" id="recitation-form">
-          <div class="card-header">
-            <div class="row-wrap" style="gap:6px;">
-              <h2 class="card-title">${escapeHtml(t(ui.lang, 'logRecitation'))}</h2>
-              ${isSubstituteMode ? `<span class="badge badge-needsReview">🤝 ${escapeHtml(t(ui.lang, 'substituteBadge'))}</span>` : ''}
+          <div class="logger-student-banner">
+            <div style="min-width:0;">
+              <div class="row-wrap" style="gap:6px;">
+                <strong style="font-size:15px;">${escapeHtml(getStudentName(selectedStudent))}</strong>
+                <span class="badge badge-${draftBand}">${draftMastery}%</span>
+                ${isSubstituteMode ? `<span class="badge badge-needsReview">🤝 ${escapeHtml(t(ui.lang, 'substituteBadge'))}</span>` : ''}
+              </div>
+              <div class="muted" style="font-size:12px;">${escapeHtml(stageText(selectedStudent.stage))} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${selectedStudent.currentJuz}${selectedStudent.lastRecitationPage > 0 ? ` · 📖 ص ${selectedStudent.lastRecitationPage}` : ''}</div>
             </div>
-            <div class="row-wrap">
-              <button type="button" class="btn btn-sm" data-open-student-record="${selectedStudent.id}">
-                ${escapeHtml(t(ui.lang, 'studentPastRecordBtn'))}
-              </button>
-              ${
-                selectedStudent.lastRecitationPage > 0
-                  ? `<button type="button" class="btn btn-sm" id="open-logger-last-page-btn" data-open-logger-page="${selectedStudent.lastRecitationPage}">
-                       ${escapeHtml(t(ui.lang, 'openLastStudentPageBtn'))} (${selectedStudent.lastRecitationPage})
-                     </button>`
-                  : ''
-              }
-              <button type="button" class="btn btn-primary btn-sm" id="open-voice-coach-logger-btn">
-                ${escapeHtml(t(ui.lang, 'reciteOpenCoachInLoggerBtn'))}
-              </button>
-              <button type="button" class="btn btn-gold btn-sm" id="toggle-logger-mushaf-btn">
-                ${escapeHtml(ui.showLoggerMushaf ? t(ui.lang, 'mushafHideInLogger') : t(ui.lang, 'mushafOpenInLogger'))}
-              </button>
-              <span class="badge badge-${draftBand}">${draftMastery}% · ${escapeHtml(t(ui.lang, `statusBands.${draftBand}`))}</span>
+            <div class="row-wrap" style="gap:6px; flex-shrink:0;">
+              <button type="button" class="btn btn-sm" data-open-student-record="${selectedStudent.id}">📋</button>
+              <button type="button" class="btn btn-sm" data-teacher-subtab="students">${escapeHtml(t(ui.lang, 'backToStudentsBtn'))}</button>
             </div>
           </div>
 
@@ -2275,7 +2232,7 @@ function renderTeacherView() {
                 ${loggerPool
                   .map(
                     (st) =>
-                      `<option value="${st.id}" ${st.id === selectedStudent.id ? 'selected' : ''}>${escapeHtml(getStudentName(st))} (${escapeHtml(stageText(st.stage))} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${st.currentJuz}${st.lastRecitationPage > 0 ? ` · ص ${st.lastRecitationPage}` : ''})</option>`
+                      `<option value="${st.id}" ${st.id === selectedStudent.id ? 'selected' : ''}>${escapeHtml(getStudentName(st))} (${escapeHtml(stageText(st.stage))})</option>`
                   )
                   .join('')}
               </select>
@@ -2292,7 +2249,7 @@ function renderTeacherView() {
                 ${SURAHS.map(
                   (s) =>
                     `<option value="${s.num}" ${s.num === Number(log.surahNum) ? 'selected' : ''}>${escapeHtml(
-                      ui.lang === 'ar' ? `${s.num}. سورة ${s.ar} (ص ${s.startPage}–${s.endPage} · ج ${s.juz})` : `${s.num}. Surah ${s.en} (p. ${s.startPage}–${s.endPage} · Juz ${s.juz})`
+                      ui.lang === 'ar' ? `${s.num}. سورة ${s.ar} (ص ${s.startPage}–${s.endPage})` : `${s.num}. Surah ${s.en} (p. ${s.startPage}–${s.endPage})`
                     )}</option>`
                 ).join('')}
               </select>
@@ -2320,7 +2277,7 @@ function renderTeacherView() {
                 <div class="mistake-box">
                   <div class="mistake-meta">
                     <div class="mistake-name">${escapeHtml(t(ui.lang, `mistakes.${key}`))}</div>
-                    <div class="mistake-weight">${escapeHtml(t(ui.lang, 'mistakeWeightLabel'))}: ${weight.toFixed(2)}</div>
+                    <div class="mistake-weight">${weight.toFixed(2)}</div>
                   </div>
                   <div class="stepper">
                     <button type="button" class="stepper-btn" data-mistake="${key}" data-delta="-1">−</button>
@@ -2332,6 +2289,19 @@ function renderTeacherView() {
                 )
                 .join('')}
             </div>
+          </div>
+
+          <!-- Compact On-Demand Logger Tools Strip -->
+          <div class="app-pill-strip" style="margin-top: 10px;">
+            <button type="button" class="btn btn-sm btn-primary" id="open-voice-coach-logger-btn">${escapeHtml(t(ui.lang, 'reciteOpenCoachInLoggerBtn'))}</button>
+            <button type="button" class="btn btn-sm btn-gold" id="toggle-logger-mushaf-btn">${escapeHtml(ui.showLoggerMushaf ? t(ui.lang, 'mushafHideInLogger') : t(ui.lang, 'mushafOpenInLogger'))}</button>
+            ${
+              selectedStudent.lastRecitationPage > 0
+                ? `<button type="button" class="btn btn-sm" id="open-logger-last-page-btn" data-open-logger-page="${selectedStudent.lastRecitationPage}">📖 ص ${selectedStudent.lastRecitationPage}</button>`
+                : ''
+            }
+            <button type="button" class="btn btn-sm" id="toggle-logger-calc-btn">${escapeHtml(ui.teacherShowLoggerCalc ? t(ui.lang, 'hideCalcDetailsBtn') : t(ui.lang, 'showCalcDetailsBtn'))} (${draftMastery}%)</button>
+            <button type="button" class="btn btn-sm" id="toggle-logger-extras-btn">${escapeHtml(ui.teacherShowLoggerExtras ? t(ui.lang, 'hideExtraOptionsBtn') : t(ui.lang, 'showExtraOptionsBtn'))}</button>
           </div>
 
           ${
@@ -2368,7 +2338,7 @@ function renderTeacherView() {
                      savedPages.length > 0
                        ? `<div class="card-flat" style="padding: 10px 12px;">
                             <div class="row-between" style="flex-wrap: wrap; gap: 6px; margin-bottom: 6px;">
-                              <strong style="font-size: 12px;">${escapeHtml(t(ui.lang, 'savedMistakePagesTitle'))} (${escapeHtml(getStudentName(selectedStudent))})</strong>
+                              <strong style="font-size: 12px;">${escapeHtml(t(ui.lang, 'savedMistakePagesTitle'))}</strong>
                               <div class="row-wrap" style="gap: 4px;">
                                 ${savedPages.map((g) => `<button type="button" class="btn btn-sm ${g.page === Number(log.startPage) ? 'btn-primary' : ''}" data-mushaf-nav="${g.page}" data-nav-surface="logger">ص ${g.page} (${g.count})</button>`).join('')}
                               </div>
@@ -2395,189 +2365,229 @@ function renderTeacherView() {
               : ''
           }
 
-          <div style="margin-top: 12px;">
-            <button type="button" class="btn btn-sm" id="toggle-logger-calc-btn">
-              ${escapeHtml(ui.teacherShowLoggerCalc ? t(ui.lang, 'hideCalcDetailsBtn') : t(ui.lang, 'showCalcDetailsBtn'))} (${draftMastery}%)
-            </button>
-            ${
-              ui.teacherShowLoggerCalc
-                ? `<div class="live-panel" style="margin-top: 8px;">
-                     <div class="row-wrap" style="justify-content: space-between;">
-                       <strong style="font-size: 13px; color: var(--primary);">${escapeHtml(t(ui.lang, 'liveCalculation'))}</strong>
-                       <span class="muted">${escapeHtml(t(ui.lang, 'weightedTotal'))}: <strong>${draftWeighted.toFixed(2)}</strong></span>
-                     </div>
-                     <div class="live-metrics">
-                       <div class="live-metric"><div class="lbl">${escapeHtml(t(ui.lang, 'masteryScore'))}</div><div class="val">${draftMastery}%</div></div>
-                       <div class="live-metric"><div class="lbl">${escapeHtml(t(ui.lang, 'errorDensity'))}</div><div class="val">${draftDensity} <span class="muted" style="font-size:12px;">${escapeHtml(t(ui.lang, 'perPage'))}</span></div></div>
-                       <div class="live-metric"><div class="lbl">${escapeHtml(t(ui.lang, 'weeklyPace'))}</div><div class="val">${projected.weeklyPace} <span class="muted" style="font-size:12px;">${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</span></div></div>
-                     </div>
-                     <div class="muted" style="margin-top: 10px;">
-                       <strong>${escapeHtml(t(ui.lang, 'estJuzCompletion'))} (${escapeHtml(t(ui.lang, 'juzLabel'))} ${projected.activeJuz.num}):</strong>
-                       ${escapeHtml(estLabel)} · ${escapeHtml(t(ui.lang, 'remainingPages'))}: ${projected.activeJuz.pagesRemaining} ${escapeHtml(t(ui.lang, 'pagesUnit'))}
-                     </div>
-                   </div>`
-                : ''
-            }
+          ${
+            ui.teacherShowLoggerCalc && projected
+              ? `<div class="live-panel" style="margin-top: 10px;">
+                   <div class="row-wrap" style="justify-content: space-between;">
+                     <strong style="font-size: 13px; color: var(--primary);">${escapeHtml(t(ui.lang, 'liveCalculation'))}</strong>
+                     <span class="muted">${escapeHtml(t(ui.lang, 'weightedTotal'))}: <strong>${draftWeighted.toFixed(2)}</strong></span>
+                   </div>
+                   <div class="live-metrics">
+                     <div class="live-metric"><div class="lbl">${escapeHtml(t(ui.lang, 'masteryScore'))}</div><div class="val">${draftMastery}%</div></div>
+                     <div class="live-metric"><div class="lbl">${escapeHtml(t(ui.lang, 'errorDensity'))}</div><div class="val">${draftDensity}</div></div>
+                     <div class="live-metric"><div class="lbl">${escapeHtml(t(ui.lang, 'weeklyPace'))}</div><div class="val">${projected.weeklyPace}</div></div>
+                   </div>
+                   <div class="muted" style="margin-top: 8px;">
+                     <strong>${escapeHtml(t(ui.lang, 'estJuzCompletion'))} (${escapeHtml(t(ui.lang, 'juzLabel'))} ${projected.activeJuz.num}):</strong>
+                     ${escapeHtml(estLabel)} · ${escapeHtml(t(ui.lang, 'remainingPages'))}: ${projected.activeJuz.pagesRemaining}
+                   </div>
+                 </div>`
+              : ''
+          }
+
+          ${
+            ui.teacherShowLoggerExtras
+              ? `<div style="margin-top: 12px;" class="stack-sm">
+                   <div class="form-field">
+                     <label for="log-notes">${escapeHtml(t(ui.lang, 'notesLabel'))}</label>
+                     <textarea id="log-notes" class="textarea" rows="2" placeholder="${escapeHtml(t(ui.lang, 'notesPlaceholder'))}">${escapeHtml(log.notes)}</textarea>
+                   </div>
+                   <label style="display:flex; align-items:center; gap:8px; padding: 9px 11px; border-radius: 10px; background: var(--primary-soft); border: 1px solid var(--border); font-size: 12.5px; font-weight: 600; cursor: pointer;">
+                     <input type="checkbox" id="log-complete-juz" ${log.markJuzComplete ? 'checked' : ''} />
+                     <span>${escapeHtml(t(ui.lang, 'markJuzCompleteLabel', { juz: selectedStudent.currentJuz }))}</span>
+                   </label>
+                 </div>`
+              : ''
+          }
+
+          <div style="margin-top: 16px;">
+            <button type="submit" class="btn btn-primary btn-block-mobile" id="save-recitation-btn">${ICONS.check} ${escapeHtml(t(ui.lang, 'saveRecitation'))}</button>
           </div>
-
-          <div class="form-field" style="margin-top: 12px;">
-            <label for="log-notes">${escapeHtml(t(ui.lang, 'notesLabel'))}</label>
-            <textarea id="log-notes" class="textarea" rows="2" placeholder="${escapeHtml(t(ui.lang, 'notesPlaceholder'))}">${escapeHtml(log.notes)}</textarea>
-          </div>
-
-          <label style="display:flex; align-items:center; gap:8px; margin-top: 10px; padding: 8px 10px; border-radius: 9px; background: var(--primary-soft); border: 1px solid var(--border); font-size: 12.5px; font-weight: 600; cursor: pointer;">
-            <input type="checkbox" id="log-complete-juz" ${log.markJuzComplete ? 'checked' : ''} />
-            <span>${escapeHtml(t(ui.lang, 'markJuzCompleteLabel', { juz: selectedStudent.currentJuz }))}</span>
-          </label>
-
-          <div class="row-wrap" style="margin-top: 14px; justify-content: flex-end;">
-            <button type="submit" class="btn btn-primary" id="save-recitation-btn">${ICONS.check} ${escapeHtml(t(ui.lang, 'saveRecitation'))}</button>
-          </div>
-        </form>
-      </div>`
-          : ''
-      }
-
-      <!-- On-Demand Past Records & Extra Details Bar (Hidden until Teacher asks to view) -->
-      <div class="card" id="teacher-past-records-bar">
-        <div class="row-between" style="flex-wrap:wrap; gap:10px; align-items:center;">
-          <strong style="font-size: 13.5px; color: var(--primary);">${escapeHtml(t(ui.lang, 'pastRecordsBarTitle'))}</strong>
-          <div class="row-wrap" style="gap: 8px;">
-            <button type="button" class="btn btn-sm ${ui.teacherShowRecentLogs ? 'btn-primary' : ''}" data-toggle-teacher-panel="logs">
-              ${escapeHtml(ui.teacherShowRecentLogs ? t(ui.lang, 'hidePastLogsBtn') : t(ui.lang, 'showPastLogsBtn'))} (${scoped.sessions.length})
-            </button>
-            <button type="button" class="btn btn-sm ${ui.teacherShowExams ? 'btn-primary' : ''}" data-toggle-teacher-panel="exams">
-              ${escapeHtml(ui.teacherShowExams ? t(ui.lang, 'hideExamsBtn') : t(ui.lang, 'showExamsBtn'))} (${scopedExams.length})
-            </button>
-            ${
-              isTeacher
-                ? `<button type="button" class="btn btn-sm ${ui.teacherShowRequests ? 'btn-primary' : ''}" data-toggle-teacher-panel="requests">
-                     ${escapeHtml(ui.teacherShowRequests ? t(ui.lang, 'hideRequestsBtn') : t(ui.lang, 'showRequestsBtn'))} (${myRequests.length})
-                   </button>`
-                : ''
-            }
-          </div>
-        </div>
-      </div>
-
-      ${
-        ui.teacherShowRecentLogs
-          ? `<div class="card" id="teacher-logs-section">
-               <div class="card-header">
-                 <h2 class="card-title">📋 ${escapeHtml(t(ui.lang, 'recentLogs'))}</h2>
-                 <span class="muted">${scoped.sessions.length} ${escapeHtml(t(ui.lang, 'sessionsLogged'))}</span>
-               </div>
-               <div class="stack-sm">
-                 ${
-                   recentSessions.length === 0
-                     ? `<p class="muted">${escapeHtml(t(ui.lang, 'noLogs'))}</p>`
-                     : recentSessions
-                         .map((s) => {
-                           const st = state.students.find((x) => x.id === s.studentId);
-                           const m = calcSessionMetrics(s);
-                           const band = getMasteryBand(m.masteryScore);
-                           const canDel = !isReadOnlyOther && canEditStudentProgress(state, ui.authUser, s.studentId);
-                           const errCount = (s.ayahErrors?.length) || Object.keys(s.markedAyahs || {}).length;
-                           return `
-                             <div style="border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; background: var(--surface-subtle);">
-                               <div class="row-wrap" style="justify-content: space-between; margin-bottom: 4px;">
-                                 <div class="row-wrap" style="gap:5px;">
-                                   <strong>${st ? escapeHtml(getStudentName(st)) : ''}</strong>
-                                   ${s.isSubstitute ? `<span class="badge badge-needsReview" style="font-size:10.5px;">🤝 ${escapeHtml(t(ui.lang, 'substituteBadge'))}</span>` : ''}
-                                 </div>
-                                 <div class="row-wrap">
-                                   <span class="badge badge-${band}">${m.masteryScore}%</span>
-                                   <span class="badge ${s.syncStatus === 'queued' ? 'badge-queued' : 'badge-synced'}">${escapeHtml(s.syncStatus === 'queued' ? t(ui.lang, 'queuedBadge') : t(ui.lang, 'syncedBadge'))}</span>
-                                 </div>
-                               </div>
-                               <div class="muted">${escapeHtml(getSurahName(s.surahNum))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''} · ${s.pagesRecited} ${escapeHtml(t(ui.lang, 'pagesUnit'))} (${escapeHtml(t(ui.lang, 'juzLabel'))} ${m.juz})${errCount > 0 ? ` · <strong style="color:var(--danger);">⚠ ${errCount}</strong>` : ''}${s.recordedByName ? ` · ${escapeHtml(s.recordedByName)}` : ''}</div>
-                               ${s.notes ? `<div style="margin-top: 5px; font-size: 12.5px; padding: 5px 8px; border-radius: 7px; background: var(--surface); border-inline-start: 3px solid var(--primary);">📝 ${escapeHtml(s.notes)}</div>` : ''}
-                               <div class="row-wrap" style="justify-content: space-between; margin-top: 6px; font-size: 12px;">
-                                 <span class="muted">${escapeHtml(formatDate(s.date, ui.lang))} · ${escapeHtml(t(ui.lang, 'errorDensity'))}: <strong>${m.errorDensity}</strong></span>
-                                 <div class="row-wrap" style="gap:4px;">
-                                   <button type="button" class="btn btn-sm" data-open-session-mushaf="${s.id}">${escapeHtml(t(ui.lang, 'viewSessionMushafBtn'))}</button>
-                                   ${canDel ? `<button type="button" class="btn-danger-ghost" data-delete-session="${s.id}">${escapeHtml(t(ui.lang, 'deleteSession'))}</button>` : ''}
-                                 </div>
-                               </div>
-                             </div>
-                           `;
-                         })
-                         .join('')
-                 }
-               </div>
-             </div>`
-          : ''
-      }
-
-      ${
-        ui.teacherShowExams
-          ? `<!-- Exams & Assessments Card (On-Demand) -->
-             <div class="card" id="teacher-exams-section">
-               <div class="card-header">
-                 <h2 class="card-title">🏅 ${escapeHtml(t(ui.lang, 'examsTitle'))} (${scopedExams.length})</h2>
-                 ${!isReadOnlyOther && loggerPool.length > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="open-add-exam-btn-2">${escapeHtml(t(ui.lang, 'addExamBtn'))}</button>` : ''}
-               </div>
-               ${
-                 scopedExams.length === 0
-                   ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noExams'))}</p>`
-                   : `<div class="stack-sm">
-                       ${scopedExams
-                         .slice(0, 12)
-                         .map((ex) => {
-                           const st = state.students.find((x) => x.id === ex.studentId);
-                           const canDel = canEditStudentProgress(state, ui.authUser, ex.studentId);
-                           return `
-                             <div style="border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-subtle); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px;">
-                               <div>
-                                 <strong>${st ? escapeHtml(getStudentName(st)) : ''}</strong> — ${escapeHtml(ex.title)}
-                                 <span class="badge ${ex.passed ? 'badge-excellent' : 'badge-needsReview'}">${ex.score}/${ex.maxScore} · ${escapeHtml(t(ui.lang, ex.passed ? 'examPassed' : 'examNeedsReview'))}</span>
-                                 <div class="muted" style="margin-top:2px;">${escapeHtml(t(ui.lang, `examTypes.${ex.type || 'juz_exam'}`))} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${ex.juz} · ${escapeHtml(formatDate(ex.date, ui.lang))}${ex.examinerNameAr ? ` · ${escapeHtml(ui.lang === 'ar' ? ex.examinerNameAr : ex.examinerNameEn)}` : ''}</div>
-                                 ${ex.notes ? `<div style="margin-top:4px; font-size:12px;">📝 ${escapeHtml(ex.notes)}</div>` : ''}
-                               </div>
-                               ${canDel ? `<button type="button" class="btn-danger-ghost" data-delete-exam="${ex.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>` : ''}
-                             </div>
-                           `;
-                         })
-                         .join('')}
-                     </div>`
-               }
-             </div>`
-          : ''
-      }
-
-      ${
-        isTeacher && ui.teacherShowRequests
-          ? `<!-- Teacher Requests to Supervisor Card (On-Demand) -->
-            <div class="card" id="teacher-requests-section">
-              <div class="card-header">
-                <h2 class="card-title">📨 ${escapeHtml(t(ui.lang, 'requestsTitle'))} (${myRequests.length})</h2>
-                <button type="button" class="btn btn-primary btn-sm" id="open-send-request-btn-2">${escapeHtml(t(ui.lang, 'sendRequestBtn'))}</button>
-              </div>
+        </form>`
+            : `
+        <!-- TAB 3: TEACHER TOOLS, EXPORT/IMPORT & ON-DEMAND PAST RECORDS -->
+        <div class="stack-md">
+          <div class="card">
+            <div class="card-header" style="margin-bottom: 10px;">
+              <h2 class="card-title">🧰 ${escapeHtml(t(ui.lang, 'moreOptionsTitle'))}</h2>
+            </div>
+            <div class="app-tools-grid">
+              <button class="app-tool-btn" id="teacher-export-excel-btn" type="button">📊 ${escapeHtml(t(ui.lang, 'teacherExportExcelBtn'))}</button>
+              <button class="app-tool-btn" id="teacher-export-word-btn" type="button">📄 ${escapeHtml(t(ui.lang, 'teacherExportWordBtn'))}</button>
               ${
-                myRequests.length === 0
-                  ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noRequests'))}</p>`
-                  : `<div class="stack-sm">
-                      ${myRequests
-                        .map((rq) => {
-                          const st = state.students.find((x) => x.id === rq.studentId);
-                          const targetC = state.circles.find((x) => x.id === rq.targetCircleId);
-                          const badgeCls = rq.status === 'approved' ? 'badge-excellent' : rq.status === 'rejected' ? 'badge-needsReview' : 'badge-good';
-                          return `
-                            <div style="border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-subtle);">
-                              <div class="row-between" style="flex-wrap:wrap;">
-                                <strong>${escapeHtml(t(ui.lang, `requestTypes.${rq.type || 'general'}`))}${st ? ` — ${escapeHtml(getStudentName(st))}` : ''}${targetC ? ` ➔ ${escapeHtml(getCircleName(targetC))}` : ''}</strong>
-                                <span class="badge ${badgeCls}">${escapeHtml(t(ui.lang, `requestStatus.${rq.status}`))}</span>
-                              </div>
-                              ${rq.message ? `<div style="font-size:12.5px; margin-top:4px;">${escapeHtml(rq.message)}</div>` : ''}
-                              <div class="muted" style="margin-top:4px; font-size:11.5px;">${regionBadge(rq.region)} · ${escapeHtml(formatDate((rq.createdAt || '').slice(0, 10), ui.lang))}${rq.resolvedByName ? ` · ${escapeHtml(rq.resolvedByName)}` : ''}${rq.responseNote ? ` — ${escapeHtml(rq.responseNote)}` : ''}</div>
-                            </div>
-                          `;
-                        })
-                        .join('')}
-                    </div>`
+                !isReadOnlyOther
+                  ? `<button class="app-tool-btn is-primary" id="teacher-import-file-btn" type="button">📥 ${escapeHtml(t(ui.lang, 'teacherImportExcelWordBtn'))}</button>
+                     <button class="app-tool-btn" id="mark-all-present-btn" type="button">✓ ${escapeHtml(t(ui.lang, 'markAllPresent'))}</button>
+                     <button class="app-tool-btn" id="open-add-exam-btn" type="button">🏅 ${escapeHtml(t(ui.lang, 'addExamBtn'))}</button>
+                     <button class="app-tool-btn" id="toggle-subgroup-teachers-btn" type="button">${escapeHtml(ui.teacherShowSubgroupTeachers ? t(ui.lang, 'hideSubgroupTeachersBtn') : t(ui.lang, 'showSubgroupTeachersBtn'))}</button>`
+                  : ''
               }
-            </div>`
-          : ''
+              ${isTeacher ? `<button class="app-tool-btn" id="open-send-request-btn" type="button">📨 ${escapeHtml(t(ui.lang, 'sendRequestBtn'))}</button>` : ''}
+            </div>
+          </div>
+
+          ${
+            !isReadOnlyOther && ui.teacherShowSubgroupTeachers
+              ? `<div class="card">
+                   <div class="card-header" style="margin-bottom: 10px;">
+                     <h2 class="card-title">👥 ${escapeHtml(t(ui.lang, 'subgroupTeacherLabel'))}</h2>
+                   </div>
+                   <div class="stack-sm">
+                     ${activeCircles
+                       .filter((c) => !isTeacher || ownCircleIds.has(c.id))
+                       .map((circle) => `
+                         <div class="card-flat stack-sm">
+                           <strong>${escapeHtml(getCircleName(circle))}</strong>
+                           ${STAGES.map((sg) => {
+                             const subTeacher = getSubgroupTeacher(circle, sg.id);
+                             return `
+                               <div class="row-between" style="gap:8px; flex-wrap:wrap;">
+                                 ${stageBadge(sg.id)}
+                                 <select class="select" style="width:auto; min-width:170px; padding:5px 9px; font-size:12.5px;" data-assign-subgroup-circle="${circle.id}" data-assign-subgroup-stage="${sg.id}">
+                                   <option value="">${escapeHtml(t(ui.lang, 'unassigned'))}</option>
+                                   ${state.teachers
+                                     .map((tr) => `<option value="${tr.id}" ${(subTeacher?.id || '') === tr.id ? 'selected' : ''}>${escapeHtml(ui.lang === 'ar' ? tr.nameAr : tr.nameEn)}</option>`)
+                                     .join('')}
+                                 </select>
+                               </div>
+                             `;
+                           }).join('')}
+                         </div>
+                       `).join('')}
+                   </div>
+                 </div>`
+              : ''
+          }
+
+          <!-- On-Demand Past Records Selector -->
+          <div class="card" id="teacher-past-records-bar">
+            <div class="card-header" style="margin-bottom: 10px;">
+              <h2 class="card-title">📋 ${escapeHtml(t(ui.lang, 'pastRecordsBarTitle'))}</h2>
+            </div>
+            <div class="app-pill-strip">
+              <button type="button" class="btn btn-sm ${ui.teacherShowRecentLogs ? 'btn-primary' : ''}" data-toggle-teacher-panel="logs">
+                ${escapeHtml(ui.teacherShowRecentLogs ? t(ui.lang, 'hidePastLogsBtn') : t(ui.lang, 'showPastLogsBtn'))} (${scoped.sessions.length})
+              </button>
+              <button type="button" class="btn btn-sm ${ui.teacherShowExams ? 'btn-primary' : ''}" data-toggle-teacher-panel="exams">
+                ${escapeHtml(ui.teacherShowExams ? t(ui.lang, 'hideExamsBtn') : t(ui.lang, 'showExamsBtn'))} (${scopedExams.length})
+              </button>
+              ${
+                isTeacher
+                  ? `<button type="button" class="btn btn-sm ${ui.teacherShowRequests ? 'btn-primary' : ''}" data-toggle-teacher-panel="requests">
+                       ${escapeHtml(ui.teacherShowRequests ? t(ui.lang, 'hideRequestsBtn') : t(ui.lang, 'showRequestsBtn'))} (${myRequests.length})
+                     </button>`
+                  : ''
+              }
+            </div>
+          </div>
+
+          ${
+            ui.teacherShowRecentLogs
+              ? `<div class="card" id="teacher-logs-section">
+                   <div class="card-header">
+                     <h2 class="card-title">📋 ${escapeHtml(t(ui.lang, 'recentLogs'))}</h2>
+                     <span class="muted">${scoped.sessions.length} ${escapeHtml(t(ui.lang, 'sessionsLogged'))}</span>
+                   </div>
+                   <div class="stack-sm">
+                     ${
+                       recentSessions.length === 0
+                         ? `<p class="muted">${escapeHtml(t(ui.lang, 'noLogs'))}</p>`
+                         : recentSessions
+                             .map((s) => {
+                               const st = state.students.find((x) => x.id === s.studentId);
+                               const m = calcSessionMetrics(s);
+                               const band = getMasteryBand(m.masteryScore);
+                               const canDel = !isReadOnlyOther && canEditStudentProgress(state, ui.authUser, s.studentId);
+                               const errCount = (s.ayahErrors?.length) || Object.keys(s.markedAyahs || {}).length;
+                               return `
+                                 <div class="card-flat">
+                                   <div class="row-between" style="margin-bottom: 4px; flex-wrap:wrap; gap:6px;">
+                                     <strong>${st ? escapeHtml(getStudentName(st)) : ''}</strong>
+                                     <span class="badge badge-${band}">${m.masteryScore}%</span>
+                                   </div>
+                                   <div class="muted">${escapeHtml(getSurahName(s.surahNum))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''} · ${escapeHtml(formatDate(s.date, ui.lang))}${errCount > 0 ? ` · <strong style="color:var(--danger);">⚠ ${errCount}</strong>` : ''}</div>
+                                   ${s.notes ? `<div style="margin-top: 5px; font-size: 12.5px;">📝 ${escapeHtml(s.notes)}</div>` : ''}
+                                   <div class="row-wrap" style="justify-content: flex-end; margin-top: 6px; gap: 6px;">
+                                     <button type="button" class="btn btn-sm" data-open-session-mushaf="${s.id}">${escapeHtml(t(ui.lang, 'viewSessionMushafBtn'))}</button>
+                                     ${canDel ? `<button type="button" class="btn-danger-ghost" data-delete-session="${s.id}">${escapeHtml(t(ui.lang, 'deleteSession'))}</button>` : ''}
+                                   </div>
+                                 </div>
+                               `;
+                             })
+                             .join('')
+                     }
+                   </div>
+                 </div>`
+              : ''
+          }
+
+          ${
+            ui.teacherShowExams
+              ? `<div class="card" id="teacher-exams-section">
+                   <div class="card-header">
+                     <h2 class="card-title">🏅 ${escapeHtml(t(ui.lang, 'examsTitle'))} (${scopedExams.length})</h2>
+                     ${!isReadOnlyOther && loggerPool.length > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="open-add-exam-btn-2">${escapeHtml(t(ui.lang, 'addExamBtn'))}</button>` : ''}
+                   </div>
+                   ${
+                     scopedExams.length === 0
+                       ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noExams'))}</p>`
+                       : `<div class="stack-sm">
+                           ${scopedExams
+                             .slice(0, 12)
+                             .map((ex) => {
+                               const st = state.students.find((x) => x.id === ex.studentId);
+                               const canDel = canEditStudentProgress(state, ui.authUser, ex.studentId);
+                               return `
+                                 <div class="card-flat row-between" style="flex-wrap:wrap; gap:8px;">
+                                   <div>
+                                     <strong>${st ? escapeHtml(getStudentName(st)) : ''}</strong> — ${escapeHtml(ex.title)}
+                                     <span class="badge ${ex.passed ? 'badge-excellent' : 'badge-needsReview'}">${ex.score}/${ex.maxScore}</span>
+                                     <div class="muted" style="margin-top:2px;">${escapeHtml(t(ui.lang, 'juzLabel'))} ${ex.juz} · ${escapeHtml(formatDate(ex.date, ui.lang))}</div>
+                                   </div>
+                                   ${canDel ? `<button type="button" class="btn-danger-ghost" data-delete-exam="${ex.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>` : ''}
+                                 </div>
+                               `;
+                             })
+                             .join('')}
+                         </div>`
+                   }
+                 </div>`
+              : ''
+          }
+
+          ${
+            isTeacher && ui.teacherShowRequests
+              ? `<div class="card" id="teacher-requests-section">
+                   <div class="card-header">
+                     <h2 class="card-title">📨 ${escapeHtml(t(ui.lang, 'requestsTitle'))} (${myRequests.length})</h2>
+                     <button type="button" class="btn btn-primary btn-sm" id="open-send-request-btn-2">${escapeHtml(t(ui.lang, 'sendRequestBtn'))}</button>
+                   </div>
+                   ${
+                     myRequests.length === 0
+                       ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noRequests'))}</p>`
+                       : `<div class="stack-sm">
+                           ${myRequests
+                             .map((rq) => {
+                               const st = state.students.find((x) => x.id === rq.studentId);
+                               const targetC = state.circles.find((x) => x.id === rq.targetCircleId);
+                               const badgeCls = rq.status === 'approved' ? 'badge-excellent' : rq.status === 'rejected' ? 'badge-needsReview' : 'badge-good';
+                               return `
+                                 <div class="card-flat">
+                                   <div class="row-between" style="flex-wrap:wrap;">
+                                     <strong>${escapeHtml(t(ui.lang, `requestTypes.${rq.type || 'general'}`))}${st ? ` — ${escapeHtml(getStudentName(st))}` : ''}${targetC ? ` ➔ ${escapeHtml(getCircleName(targetC))}` : ''}</strong>
+                                     <span class="badge ${badgeCls}">${escapeHtml(t(ui.lang, `requestStatus.${rq.status}`))}</span>
+                                   </div>
+                                   ${rq.message ? `<div style="font-size:12.5px; margin-top:4px;">${escapeHtml(rq.message)}</div>` : ''}
+                                 </div>
+                               `;
+                             })
+                             .join('')}
+                         </div>`
+                   }
+                 </div>`
+              : ''
+          }
+        </div>`
       }
     </section>
   `;
@@ -2616,11 +2626,14 @@ function renderSupervisorView() {
   const archived = state.archivedStudents || [];
   const visibleRequests = getVisibleRequests();
   const pendingReqCount = visibleRequests.filter((r) => r.status === 'pending').length;
+  const activeTab = ui.supervisorSubTab || 'students';
 
   const showBackupBanner = isSuperiorUser(ui.authUser) && isEndOfDayBackupDue(state) && ui.eodBannerDismissedDate !== todayIso();
 
   return `
     <section class="stack-md">
+      <input type="file" id="excel-file-input" accept=".xlsx,.csv,.tsv,.docx,.doc,.txt,.json" style="display:none;" />
+
       ${
         showBackupBanner
           ? `<div class="backup-due-banner">
@@ -2633,24 +2646,32 @@ function renderSupervisorView() {
              </div>`
           : ''
       }
-      <!-- Supervisor Action Command Bar (3-Level Add User + Region Filter + Center Report) -->
-      <div class="card">
-        <div class="card-header" style="margin-bottom: 10px;">
-          <div>
-            <h2 class="card-title">${escapeHtml(isSuperiorUser(ui.authUser) ? t(ui.lang, 'userLevels.0') : isTop ? t(ui.lang, 'userLevels.1') : t(ui.lang, 'userLevels.2'))}</h2>
-            <div class="row-wrap" style="margin-top:4px; gap:5px;">
-              ${allowedRegions.map((r) => regionBadge(r.id)).join('')}
-            </div>
-          </div>
-          <div class="row-wrap">
-            <button type="button" class="btn btn-primary btn-sm" id="open-add-user-btn">${escapeHtml(t(ui.lang, 'addUserBtn'))}</button>
-            <button type="button" class="btn btn-gold btn-sm" id="open-add-circle-btn">+ ${escapeHtml(t(ui.lang, 'addCircleBtn'))}</button>
-            <button type="button" class="btn btn-sm" id="open-add-student-btn">+ ${escapeHtml(t(ui.lang, 'addStudentBtn'))}</button>
-            <button type="button" class="btn btn-sm" id="open-send-center-report-btn">${escapeHtml(t(ui.lang, 'sendReportBtn'))}</button>
-          </div>
+
+      <!-- Compact 3-Metric App Strip (Fits cleanly on 1 phone row) -->
+      <div class="kpi-strip-compact">
+        <div class="kpi-mini">
+          <span class="kpi-mini-lbl">${escapeHtml(t(ui.lang, 'totalStudents'))}</span>
+          <span class="kpi-mini-val">${summary.studentsCount}</span>
         </div>
-        <div class="row-wrap" style="gap:6px;">
-          <span class="muted" style="font-size:12px; font-weight:700;">${escapeHtml(t(ui.lang, 'regionLabel'))}:</span>
+        <div class="kpi-mini">
+          <span class="kpi-mini-lbl">${escapeHtml(t(ui.lang, 'avgMastery'))}</span>
+          <span class="kpi-mini-val" style="color: var(--primary);">${summary.avgMastery}%</span>
+        </div>
+        <div class="kpi-mini">
+          <span class="kpi-mini-lbl">${escapeHtml(t(ui.lang, 'atRiskStudents'))}</span>
+          <span class="kpi-mini-val" style="color: ${summary.atRiskCount > 0 ? 'var(--danger)' : 'var(--success)'};">${summary.atRiskCount}</span>
+        </div>
+      </div>
+
+      <!-- Compact Quick Actions & Region Strip -->
+      <div class="card" style="padding: 12px 14px;">
+        <div class="app-pill-strip" style="margin-bottom: 8px;">
+          <button type="button" class="btn btn-primary btn-sm" id="open-add-user-btn">${escapeHtml(t(ui.lang, 'addUserBtn'))}</button>
+          <button type="button" class="btn btn-gold btn-sm" id="open-add-circle-btn">+ ${escapeHtml(t(ui.lang, 'addCircleBtn'))}</button>
+          <button type="button" class="btn btn-sm" id="open-add-student-btn">+ ${escapeHtml(t(ui.lang, 'addStudentBtn'))}</button>
+          <button type="button" class="btn btn-sm" id="open-send-center-report-btn">${escapeHtml(t(ui.lang, 'sendReportBtn'))}</button>
+        </div>
+        <div class="app-pill-strip">
           <button type="button" class="btn btn-sm ${ui.supervisorRegionFilter === 'all' ? 'btn-primary' : ''}" data-sup-region="all">${escapeHtml(t(ui.lang, 'allRegions'))} (${managedCircles.length})</button>
           ${allowedRegions
             .map((r) => {
@@ -2661,29 +2682,321 @@ function renderSupervisorView() {
         </div>
       </div>
 
-      <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'totalStudents'))}</div><div class="kpi-value">${summary.studentsCount}</div><div class="kpi-sub">${managedCircles.length} ${escapeHtml(t(ui.lang, 'circlesCountUnit'))} · ${state.teachers.length} ${escapeHtml(t(ui.lang, 'teachersSection'))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'avgMastery'))}</div><div class="kpi-value" style="color: var(--primary);">${summary.avgMastery}%</div><div class="kpi-sub">${escapeHtml(t(ui.lang, `statusBands.${getMasteryBand(summary.avgMastery)}`))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'avgErrorDensity'))}</div><div class="kpi-value">${summary.avgErrorDensity}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'perPage'))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'avgPace'))}</div><div class="kpi-value">${summary.avgWeeklyPace}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'avgAttendance'))}</div><div class="kpi-value">${summary.avgAttendance}%</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'atRiskStudents'))}: ${summary.atRiskCount}</div></div>
+      <!-- Mobile-First 5-Tab Segmented Switcher -->
+      <div class="app-seg-tabs no-print" role="tablist">
+        <button type="button" class="app-seg-tab ${activeTab === 'students' ? 'active' : ''}" data-sup-subtab="students">
+          <span>🎓 ${escapeHtml(t(ui.lang, 'tabStudents'))}</span>
+          <span class="app-seg-badge">${filtered.length}</span>
+        </button>
+        <button type="button" class="app-seg-tab ${activeTab === 'circles' ? 'active' : ''}" data-sup-subtab="circles">
+          <span>🕌 ${escapeHtml(t(ui.lang, 'tabCircles'))}</span>
+          <span class="app-seg-badge">${visibleCircles.length}</span>
+        </button>
+        <button type="button" class="app-seg-tab ${activeTab === 'staff' ? 'active' : ''}" data-sup-subtab="staff">
+          <span>👨‍🏫 ${escapeHtml(t(ui.lang, 'tabStaff'))}</span>
+        </button>
+        <button type="button" class="app-seg-tab ${activeTab === 'requests' ? 'active' : ''}" data-sup-subtab="requests">
+          <span>📨 ${escapeHtml(t(ui.lang, 'tabRequests'))}</span>
+          ${pendingReqCount > 0 ? `<span class="app-seg-badge is-alert">${pendingReqCount}</span>` : ''}
+        </button>
+        <button type="button" class="app-seg-tab ${activeTab === 'tools' ? 'active' : ''}" data-sup-subtab="tools">
+          <span>📊 ${escapeHtml(t(ui.lang, 'tabReportsData'))}</span>
+        </button>
       </div>
 
-      <!-- Teacher Requests Inbox -->
       ${
-        visibleRequests.length > 0
-          ? `<div class="card" style="${pendingReqCount > 0 ? 'border-color: var(--gold);' : ''}">
-              <div class="card-header">
-                <h2 class="card-title">📨 ${escapeHtml(t(ui.lang, 'requestsTitle'))} (${pendingReqCount} ${escapeHtml(t(ui.lang, 'requestStatus.pending'))})</h2>
-              </div>
-              <div class="stack-sm">
+        activeTab === 'students'
+          ? `
+      <!-- SUBTAB 1: MINIMAL STUDENTS LIST (FULL DETAILS ON DEMAND) -->
+      <div class="stack-sm">
+        <div class="app-search-row">
+          <input type="search" id="sup-search" class="app-search-input" placeholder="🔍 ${escapeHtml(t(ui.lang, 'searchStudentsShort'))}" value="${escapeHtml(ui.supervisorSearch)}" />
+          <button type="button" class="btn btn-sm" id="sup-toggle-full-details-btn" style="flex-shrink:0;">
+            ${escapeHtml(ui.supervisorShowFullDetails ? t(ui.lang, 'hideFullDetailsBtn') : t(ui.lang, 'showFullDetailsBtn'))}
+          </button>
+        </div>
+        <div class="app-pill-strip">
+          <select id="sup-circle-filter" class="select" style="width: auto; padding: 6px 10px; font-size: 12px; min-height: 36px;">
+            <option value="all">${escapeHtml(t(ui.lang, 'allCircles'))}</option>
+            ${managedCircles.map((c) => `<option value="${c.id}" ${ui.supervisorCircleFilter === c.id ? 'selected' : ''}>${escapeHtml(getCircleName(c))}</option>`).join('')}
+          </select>
+          <select id="sup-stage-filter" class="select" style="width: auto; padding: 6px 10px; font-size: 12px; min-height: 36px;">
+            <option value="all">${escapeHtml(t(ui.lang, 'allStages'))}</option>
+            ${STAGES.map((st) => `<option value="${st.id}" ${ui.supervisorStageFilter === st.id ? 'selected' : ''}>${escapeHtml(stageText(st.id))}</option>`).join('')}
+          </select>
+          <button type="button" class="btn btn-sm ${ui.supervisorFilter === 'all' ? 'btn-primary' : ''}" data-sup-filter="all">${escapeHtml(t(ui.lang, 'filterAll'))}</button>
+          <button type="button" class="btn btn-sm ${ui.supervisorFilter === 'excelling' ? 'btn-primary' : ''}" data-sup-filter="excelling">${escapeHtml(t(ui.lang, 'filterExcelling'))}</button>
+          <button type="button" class="btn btn-sm ${ui.supervisorFilter === 'at_risk' ? 'btn-primary' : ''}" data-sup-filter="at_risk">${escapeHtml(t(ui.lang, 'filterAtRisk'))}</button>
+        </div>
+
+        ${
+          !ui.supervisorShowFullDetails
+            ? `<div class="student-clean-list">
+                 ${
+                   filtered.length === 0
+                     ? `<div class="card" style="text-align:center; padding:28px 16px;"><p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noStudentsEmpty'))}</p></div>`
+                     : filtered
+                         .map(({ student, analytics }) => {
+                           const circle = getCircle(student.circleId);
+                           const stName = getStudentName(student);
+                           return `
+                             <div class="student-clean-row">
+                               <div class="student-row-main">
+                                 <div class="student-avatar stage-${escapeHtml(student.stage || 'primary')}">${escapeHtml(getNameInitial(stName))}</div>
+                                 <div class="student-row-info">
+                                   <div class="student-row-name" title="${escapeHtml(stName)}">${escapeHtml(stName)}</div>
+                                   <div class="student-row-sub">
+                                     <span>${escapeHtml(getCircleName(circle))}</span>
+                                     ${stageBadge(student.stage)}
+                                   </div>
+                                 </div>
+                                 <span class="badge badge-${analytics.masteryBand}">${analytics.overallMasteryScore}%</span>
+                               </div>
+                               <div class="student-row-actions">
+                                 <button type="button" class="btn btn-primary btn-sm" data-open-student-record="${student.id}">${escapeHtml(t(ui.lang, 'studentDetailsBtn'))}</button>
+                                 <button type="button" class="btn btn-sm" data-followup-student="${student.id}">📝 ${escapeHtml(t(ui.lang, 'followUpBtn'))}</button>
+                               </div>
+                             </div>
+                           `;
+                         })
+                         .join('')
+                 }
+               </div>`
+            : `<div class="card">
+                 <div class="table-wrap desktop-student-table">
+                   <table>
+                     <thead>
+                       <tr>
+                         <th>${escapeHtml(t(ui.lang, 'colStudent'))}</th>
+                         <th>${escapeHtml(t(ui.lang, 'colCircle'))}</th>
+                         <th>${escapeHtml(t(ui.lang, 'stageLabel'))}</th>
+                         <th>${escapeHtml(t(ui.lang, 'colActiveJuz'))}</th>
+                         <th>${escapeHtml(t(ui.lang, 'colMastery'))}</th>
+                         <th>${escapeHtml(t(ui.lang, 'colDensity'))}</th>
+                         <th>${escapeHtml(t(ui.lang, 'colPace'))}</th>
+                         <th>${escapeHtml(t(ui.lang, 'colEstDate'))}</th>
+                         <th>${escapeHtml(t(ui.lang, 'colAttendance'))}</th>
+                         <th>${escapeHtml(t(ui.lang, 'colActions'))}</th>
+                       </tr>
+                     </thead>
+                     <tbody>
+                       ${filtered
+                         .map(({ student, analytics }) => {
+                           const circle = getCircle(student.circleId);
+                           const estText = analytics.completionStatus === 'completed' ? t(ui.lang, 'juzCompletedLabel') : analytics.estimatedCompletionDate ? formatDate(analytics.estimatedCompletionDate, ui.lang) : '—';
+                           return `
+                             <tr>
+                               <td>
+                                 <strong>${escapeHtml(getStudentName(student))}</strong>
+                                 <div class="muted" style="font-family:monospace; font-size:11px;" dir="ltr">${escapeHtml(student.username)} / ${escapeHtml(student.password)}</div>
+                               </td>
+                               <td>
+                                 <div class="muted">${escapeHtml(getCircleName(circle))}</div>
+                                 ${regionBadge(circle.region)}
+                               </td>
+                               <td>${stageBadge(student.stage)}</td>
+                               <td>${escapeHtml(t(ui.lang, 'juzLabel'))} ${analytics.activeJuz.num} (${analytics.activeJuz.percent}%)</td>
+                               <td><span class="badge badge-${analytics.masteryBand}">${analytics.overallMasteryScore}%</span></td>
+                               <td>${analytics.overallErrorDensity}</td>
+                               <td>${analytics.weeklyPace} ${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</td>
+                               <td>${escapeHtml(estText)}</td>
+                               <td>${analytics.attendanceRate}%</td>
+                               <td>
+                                 <div class="row-wrap">
+                                   <button type="button" class="btn btn-primary btn-sm" data-open-student-record="${student.id}">📋</button>
+                                   <button type="button" class="btn btn-sm" data-followup-student="${student.id}">${escapeHtml(t(ui.lang, 'followUpBtn'))}</button>
+                                   <button type="button" class="btn btn-sm" data-move-circle-student="${student.id}">⇄</button>
+                                   <button type="button" class="btn btn-sm" data-edit-student="${student.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
+                                   <button type="button" class="btn-danger-ghost" data-del-student="${student.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>
+                                 </div>
+                               </td>
+                             </tr>
+                           `;
+                         })
+                         .join('')}
+                     </tbody>
+                   </table>
+                 </div>
+                 <div class="mobile-student-cards">
+                   ${filtered
+                     .map(({ student, analytics }) => {
+                       const circle = getCircle(student.circleId);
+                       return `
+                         <div class="mobile-student-card">
+                           <div class="row-between">
+                             <div>
+                               <strong style="font-size:15px;">${escapeHtml(getStudentName(student))}</strong>
+                               <div class="row-wrap" style="margin-top:4px; gap:5px;">${stageBadge(student.stage)} ${regionBadge(circle.region)}</div>
+                             </div>
+                             <span class="badge badge-${analytics.masteryBand}">${analytics.overallMasteryScore}%</span>
+                           </div>
+                           <div class="muted" style="font-size:12.5px;">
+                             ${escapeHtml(getCircleName(circle))} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${analytics.activeJuz.num} (${analytics.activeJuz.percent}%) · ${escapeHtml(t(ui.lang, 'colAttendance'))}: ${analytics.attendanceRate}%
+                           </div>
+                           <div class="row-wrap" style="gap:6px;">
+                             <button type="button" class="btn btn-primary btn-sm" style="flex:1;" data-open-student-record="${student.id}">${escapeHtml(t(ui.lang, 'studentDetailsBtn'))}</button>
+                             <button type="button" class="btn btn-gold btn-sm" style="flex:1;" data-send-report-student="${student.id}">${escapeHtml(t(ui.lang, 'sendReportBtn'))}</button>
+                           </div>
+                           <div class="row-wrap" style="gap:6px;">
+                             <button type="button" class="btn btn-sm" data-move-circle-student="${student.id}">⇄ ${escapeHtml(t(ui.lang, 'moveCircleBtn'))}</button>
+                             <button type="button" class="btn btn-sm" data-edit-student="${student.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
+                             <button type="button" class="btn-danger-ghost" data-del-student="${student.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>
+                           </div>
+                         </div>
+                       `;
+                     })
+                     .join('')}
+                 </div>
+               </div>`
+        }
+      </div>`
+          : activeTab === 'circles'
+            ? `
+      <!-- SUBTAB 2: CIRCLES DIRECTORY -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">🕌 ${escapeHtml(t(ui.lang, 'circlesSection'))} (${visibleCircles.length})</h2>
+          <button type="button" class="btn btn-primary btn-sm" id="open-add-circle-btn-2">+ ${escapeHtml(t(ui.lang, 'addCircleBtn'))}</button>
+        </div>
+        <div class="stack-sm">
+          ${visibleCircles
+            .map((c) => {
+              const sts = state.students.filter((s) => s.circleId === c.id);
+              const c1 = sts.filter((s) => (s.stage || 'primary') === 'primary').length;
+              const c2 = sts.filter((s) => s.stage === 'intermediate').length;
+              const c3 = sts.filter((s) => s.stage === 'secondary_uni').length;
+              return `
+                <div class="card-flat">
+                  <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+                    <div style="min-width: 0;">
+                      <div class="row-wrap" style="gap:6px;">
+                        <strong style="font-size: 14px;">${escapeHtml(getCircleName(c))}</strong>
+                        ${regionBadge(c.region)}
+                      </div>
+                      <div class="muted">${escapeHtml(getTeacherName(c))} · ${sts.length} ${escapeHtml(t(ui.lang, 'studentsCountUnit'))}</div>
+                    </div>
+                    <div class="row-wrap">
+                      <button type="button" class="btn btn-sm" data-edit-circle="${c.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
+                      ${isTop ? `<button type="button" class="btn-danger-ghost" data-del-circle="${c.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>` : ''}
+                    </div>
+                  </div>
+                  <div class="row-wrap" style="margin-top: 8px; gap: 6px;">
+                    <span class="badge stage-pill-primary">${escapeHtml(stageText('primary'))}: ${c1}</span>
+                    <span class="badge stage-pill-intermediate">${escapeHtml(stageText('intermediate'))}: ${c2}</span>
+                    <span class="badge stage-pill-secondary_uni">${escapeHtml(stageText('secondary_uni'))}: ${c3}</span>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>`
+            : activeTab === 'staff'
+              ? `
+      <!-- SUBTAB 3: TEACHERS & SUPERVISORS (CREDENTIALS HIDDEN UNTIL REQUESTED) -->
+      <div class="stack-md">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn btn-sm" id="sup-toggle-creds-btn">
+            ${escapeHtml(ui.supervisorShowCredentials ? t(ui.lang, 'hideLoginInfoBtn') : t(ui.lang, 'showLoginInfoBtn'))}
+          </button>
+          <div class="row-wrap" style="gap:6px;">
+            <button type="button" class="btn btn-primary btn-sm" id="open-add-teacher-btn">+ ${escapeHtml(t(ui.lang, 'addTeacherBtn'))}</button>
+            ${isTop ? `<button type="button" class="btn btn-gold btn-sm" id="open-add-user-btn-2">${escapeHtml(t(ui.lang, 'addUserBtn'))}</button>` : ''}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header" style="margin-bottom: 10px;">
+            <h2 class="card-title">👨‍🏫 ${escapeHtml(t(ui.lang, 'teachersSection'))} (${state.teachers.length})</h2>
+          </div>
+          <div class="stack-sm">
+            ${state.teachers
+              .map((tr) => {
+                const cCount = state.circles.filter((c) => isTeacherInCircle(c, tr.id)).length;
+                return `
+                  <div class="card-flat row-between" style="flex-wrap:wrap; gap:8px;">
+                    <div style="min-width: 0;">
+                      <strong style="font-size: 13.5px;">${escapeHtml(ui.lang === 'ar' ? tr.nameAr : tr.nameEn)}</strong>
+                      <div class="muted">${cCount} ${escapeHtml(t(ui.lang, 'circlesCountUnit'))}${tr.specialty ? ` · ${escapeHtml(tr.specialty)}` : ''}</div>
+                      ${
+                        ui.supervisorShowCredentials
+                          ? `<div class="muted" style="font-family:monospace; font-size:11.5px; margin-top:2px;" dir="ltr">
+                               🔑 ${escapeHtml(tr.username)} / ${escapeHtml(tr.password)}${tr.email ? ` · ✉ ${escapeHtml(tr.email)}` : ''}${tr.whatsapp ? ` · 💬 ${escapeHtml(tr.whatsapp)}` : ''}
+                             </div>`
+                          : ''
+                      }
+                    </div>
+                    <div class="row-wrap">
+                      <button type="button" class="btn btn-sm" data-send-report-user="tr:${tr.id}" title="${escapeHtml(t(ui.lang, 'sendReportBtn'))}">📤</button>
+                      <button type="button" class="btn btn-sm" data-edit-teacher="${tr.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
+                      ${isTop ? `<button type="button" class="btn-danger-ghost" data-del-teacher="${tr.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>` : ''}
+                    </div>
+                  </div>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        ${
+          isTop
+            ? `<div class="card">
+                <div class="card-header" style="margin-bottom: 10px;">
+                  <h2 class="card-title">🏛️ ${escapeHtml(t(ui.lang, 'supervisorsSection'))} (${(state.supervisors || []).length})</h2>
+                </div>
+                <div class="stack-sm">
+                  ${(state.supervisors || [])
+                    .map((sp) => {
+                      const isSup0 = Number(sp.level) === 0 || sp.isSuperior === true;
+                      const canModify = !isSup0 || isSuperiorUser(ui.authUser);
+                      return `
+                        <div class="card-flat row-between" style="flex-wrap:wrap; gap:8px;">
+                          <div style="min-width: 0;">
+                            <div class="row-wrap" style="gap:6px;">
+                              <strong style="font-size: 13.5px;">${escapeHtml(ui.lang === 'ar' ? sp.nameAr : sp.nameEn)}</strong>
+                              ${renderUserCategoryBadge({ ...sp, role: 'supervisor' })}
+                              ${Number(sp.level) === 2 ? (sp.regions || []).map((r) => regionBadge(r)).join('') : ''}
+                            </div>
+                            ${
+                              ui.supervisorShowCredentials
+                                ? `<div class="muted" style="font-family:monospace; font-size:11.5px; margin-top:3px;" dir="ltr">
+                                     🔑 ${escapeHtml(sp.username)} / ${escapeHtml(sp.password)}${sp.email ? ` · ✉ ${escapeHtml(sp.email)}` : ''}${sp.whatsapp ? ` · 💬 ${escapeHtml(sp.whatsapp)}` : ''}
+                                   </div>`
+                                : ''
+                            }
+                          </div>
+                          <div class="row-wrap">
+                            <button type="button" class="btn btn-sm" data-send-report-user="sup:${sp.id}" title="${escapeHtml(t(ui.lang, 'sendReportBtn'))}">📤</button>
+                            ${canModify ? `<button type="button" class="btn btn-sm" data-edit-supervisor="${sp.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>` : ''}
+                            ${!isSup0 ? `<button type="button" class="btn-danger-ghost" data-del-supervisor="${sp.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>` : ''}
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>
+              </div>`
+            : ''
+        }
+      </div>`
+              : activeTab === 'requests'
+                ? `
+      <!-- SUBTAB 4: TEACHER REQUESTS INBOX -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">📨 ${escapeHtml(t(ui.lang, 'requestsTitle'))} (${pendingReqCount} ${escapeHtml(t(ui.lang, 'requestStatus.pending'))})</h2>
+        </div>
+        ${
+          visibleRequests.length === 0
+            ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noRequests'))}</p>`
+            : `<div class="stack-sm">
                 ${visibleRequests
                   .map((rq) => {
                     const st = state.students.find((x) => x.id === rq.studentId);
                     const targetC = state.circles.find((x) => x.id === rq.targetCircleId);
                     const badgeCls = rq.status === 'approved' ? 'badge-excellent' : rq.status === 'rejected' ? 'badge-needsReview' : 'badge-good';
                     return `
-                      <div style="border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; background: var(--surface-subtle); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
+                      <div class="card-flat row-between" style="flex-wrap:wrap; gap:10px;">
                         <div style="min-width:0; flex:1;">
                           <div class="row-wrap" style="gap:6px;">
                             <strong>${escapeHtml(t(ui.lang, `requestTypes.${rq.type || 'general'}`))}</strong>
@@ -2710,301 +3023,77 @@ function renderSupervisorView() {
                     `;
                   })
                   .join('')}
-              </div>
-            </div>`
-          : ''
-      }
-
-      <!-- Supervisors Directory (Level 1 & Level 2) — Visible to Level 1 Top Supervisors -->
-      ${
-        isTop
-          ? `<div class="card">
-              <div class="card-header">
-                <h2 class="card-title">🏛️ ${escapeHtml(t(ui.lang, 'supervisorsSection'))} (${(state.supervisors || []).length})</h2>
-                <button type="button" class="btn btn-primary btn-sm" id="open-add-user-btn-2">${escapeHtml(t(ui.lang, 'addUserBtn'))}</button>
-              </div>
-              <div class="stack-sm">
-                ${(state.supervisors || [])
-                  .map((sp) => {
-                    const isSup0 = Number(sp.level) === 0 || sp.isSuperior === true;
-                    const canModify = !isSup0 || isSuperiorUser(ui.authUser);
-                    return `
-                    <div style="border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-subtle); display: flex; flex-wrap:wrap; justify-content: space-between; align-items: center; gap: 10px;">
-                      <div style="min-width: 0;">
-                        <div class="row-wrap" style="gap:6px;">
-                          <strong style="font-size: 13px;">${escapeHtml(ui.lang === 'ar' ? sp.nameAr : sp.nameEn)}</strong>
-                          ${renderUserCategoryBadge({ ...sp, role: 'supervisor' })}
-                          ${Number(sp.level) === 2 ? (sp.regions || []).map((r) => regionBadge(r)).join('') : ''}
-                        </div>
-                        <div class="muted" style="font-family:monospace; font-size:11.5px; margin-top:3px;" dir="ltr">
-                          ${escapeHtml(t(ui.lang, 'loginInfoBadge'))}: ${escapeHtml(sp.username)} / ${escapeHtml(sp.password)}
-                          ${sp.email ? ` · ✉ ${escapeHtml(sp.email)}` : ''}${sp.whatsapp ? ` · 💬 ${escapeHtml(sp.whatsapp)}` : ''}
-                        </div>
-                      </div>
-                      <div class="row-wrap" style="flex-shrink: 0;">
-                        <button type="button" class="btn btn-sm" data-send-report-user="sup:${sp.id}" title="${escapeHtml(t(ui.lang, 'sendReportBtn'))}">📤</button>
-                        ${canModify ? `<button type="button" class="btn btn-sm" data-edit-supervisor="${sp.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>` : ''}
-                        ${!isSup0 ? `<button type="button" class="btn-danger-ghost" data-del-supervisor="${sp.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>` : ''}
-                      </div>
-                    </div>
-                  `;
-                  })
-                  .join('')}
-              </div>
-            </div>`
-          : ''
-      }
-
-      <!-- Circles (Regions + 3 Stages) & Teachers (Level 3 with Email/WhatsApp) -->
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">${escapeHtml(t(ui.lang, 'circlesSection'))} (${visibleCircles.length})</h2>
-            <button type="button" class="btn btn-primary btn-sm" id="open-add-circle-btn-2">+ ${escapeHtml(t(ui.lang, 'addCircleBtn'))}</button>
-          </div>
-          <div class="stack-sm">
-            ${visibleCircles
-              .map((c) => {
-                const sts = state.students.filter((s) => s.circleId === c.id);
-                const c1 = sts.filter((s) => (s.stage || 'primary') === 'primary').length;
-                const c2 = sts.filter((s) => s.stage === 'intermediate').length;
-                const c3 = sts.filter((s) => s.stage === 'secondary_uni').length;
-                return `
-                  <div style="border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-subtle);">
-                    <div class="row-wrap" style="justify-content: space-between;">
-                      <div style="min-width: 0;">
-                        <div class="row-wrap" style="gap:6px;">
-                          <span style="font-weight: 700; font-size: 13px;">${escapeHtml(getCircleName(c))}</span>
-                          ${regionBadge(c.region)}
-                        </div>
-                        <div class="muted">${escapeHtml(t(ui.lang, 'teacherNameLabel'))}: ${escapeHtml(getTeacherName(c))} · ${sts.length} ${escapeHtml(t(ui.lang, 'studentsCountUnit'))}</div>
-                      </div>
-                      <div class="row-wrap" style="flex-shrink: 0;">
-                        <button type="button" class="btn btn-sm" data-edit-circle="${c.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
-                        ${isTop ? `<button type="button" class="btn-danger-ghost" data-del-circle="${c.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>` : ''}
-                      </div>
-                    </div>
-                    <div class="row-wrap" style="margin-top: 8px; gap: 6px;">
-                      <span class="badge stage-pill-primary">${escapeHtml(stageText('primary'))}: ${c1}</span>
-                      <span class="badge stage-pill-intermediate">${escapeHtml(stageText('intermediate'))}: ${c2}</span>
-                      <span class="badge stage-pill-secondary_uni">${escapeHtml(stageText('secondary_uni'))}: ${c3}</span>
-                    </div>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
+              </div>`
+        }
+      </div>`
+                : `
+      <!-- SUBTAB 5: ANALYTICS, EXCEL/WORD IMPORT-EXPORT & ARCHIVE -->
+      <div class="stack-md">
+        <div class="kpi-grid" style="margin-bottom:0;">
+          <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'avgErrorDensity'))}</div><div class="kpi-value">${summary.avgErrorDensity}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'perPage'))}</div></div>
+          <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'avgPace'))}</div><div class="kpi-value">${summary.avgWeeklyPace}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</div></div>
+          <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'avgAttendance'))}</div><div class="kpi-value">${summary.avgAttendance}%</div><div class="kpi-sub">${managedCircles.length} ${escapeHtml(t(ui.lang, 'circlesCountUnit'))}</div></div>
         </div>
 
         <div class="card">
-          <div class="card-header">
-            <h2 class="card-title">${escapeHtml(t(ui.lang, 'teachersSection'))} (${state.teachers.length})</h2>
-            <button type="button" class="btn btn-primary btn-sm" id="open-add-teacher-btn">+ ${escapeHtml(t(ui.lang, 'addTeacherBtn'))}</button>
-          </div>
-          <div class="stack-sm">
-            ${state.teachers
-              .map((tr) => {
-                const cCount = state.circles.filter((c) => isTeacherInCircle(c, tr.id)).length;
-                return `
-                  <div style="border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-subtle); display: flex; flex-wrap:wrap; justify-content: space-between; align-items: center; gap: 10px;">
-                    <div style="min-width: 0;">
-                      <div style="font-weight: 700; font-size: 13px;">${escapeHtml(ui.lang === 'ar' ? tr.nameAr : tr.nameEn)}</div>
-                      <div class="muted">${cCount} ${escapeHtml(t(ui.lang, 'circlesCountUnit'))}${tr.specialty ? ` · ${escapeHtml(tr.specialty)}` : ''}</div>
-                      <div class="muted" style="font-family:monospace; font-size:11.5px; margin-top:2px;" dir="ltr">
-                        ${escapeHtml(t(ui.lang, 'loginInfoBadge'))}: ${escapeHtml(tr.username)} / ${escapeHtml(tr.password)}
-                        ${tr.email ? ` · ✉ ${escapeHtml(tr.email)}` : ''}${tr.whatsapp ? ` · 💬 ${escapeHtml(tr.whatsapp)}` : ''}
-                      </div>
-                    </div>
-                    <div class="row-wrap" style="flex-shrink: 0;">
-                      <button type="button" class="btn btn-sm" data-send-report-user="tr:${tr.id}" title="${escapeHtml(t(ui.lang, 'sendReportBtn'))}">📤</button>
-                      <button type="button" class="btn btn-sm" data-edit-teacher="${tr.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
-                      ${isTop ? `<button type="button" class="btn-danger-ghost" data-del-teacher="${tr.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>` : ''}
-                    </div>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>
-        </div>
-      </div>
-
-      <!-- Excel Import/Export & Mistake Breakdown -->
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">${escapeHtml(t(ui.lang, 'mistakeDistribution'))}</h2>
-          <div class="row-wrap">
-            <input type="file" id="excel-file-input" accept=".xlsx,.csv,.tsv,.docx,.doc,.txt,.json" style="display:none;" />
-            ${isSuperiorUser(ui.authUser) ? `<button type="button" class="btn btn-primary btn-sm" id="sup-open-db-backup-btn">${escapeHtml(t(ui.lang, 'dbBackupBtn'))}</button>` : ''}
-            <button type="button" class="btn btn-gold btn-sm" id="import-excel-btn">↑ ${escapeHtml(t(ui.lang, 'importExcelBtn'))}</button>
-            <button type="button" class="btn btn-sm" id="paste-import-btn">📋 ${escapeHtml(t(ui.lang, 'pasteImportBtn'))}</button>
-            <button type="button" class="btn btn-sm" id="download-template-btn">${escapeHtml(t(ui.lang, 'downloadTemplateBtn'))}</button>
-            <button type="button" class="btn btn-primary btn-sm" id="export-excel-btn">↓ ${escapeHtml(t(ui.lang, 'exportExcelBtn'))}</button>
-            <button type="button" class="btn btn-sm" id="export-word-btn">↓ ${escapeHtml(t(ui.lang, 'exportWordBtn'))}</button>
-            <button type="button" class="btn btn-sm" id="export-backup-json-btn">↓ ${escapeHtml(t(ui.lang, 'exportBackupJsonBtn'))}</button>
-            <button type="button" class="btn btn-sm" id="export-csv-btn">${escapeHtml(t(ui.lang, 'exportCsvBtn'))}</button>
-            ${isTop ? `<button type="button" class="btn btn-sm" id="reset-demo-btn">${escapeHtml(t(ui.lang, 'resetDemoBtn'))}</button>` : ''}
-          </div>
-        </div>
-        ${Object.keys(MISTAKE_WEIGHTS)
-          .map((key) => {
-            const wt = summary.circleWeighted[key], cnt = summary.circleMistakes[key], pct = Math.round((wt / maxWeighted) * 100);
-            return `<div class="bar-row"><span style="font-size: 13px; font-weight: 600;">${escapeHtml(t(ui.lang, `mistakes.${key}`))}</span><div class="bar-track"><div class="bar-fill" style="width: ${pct}%; background: ${barColors[key]};"></div></div><span class="muted" style="text-align: end; font-variant-numeric: tabular-nums;">${wt.toFixed(2)} (${cnt})</span></div>`;
-          })
-          .join('')}
-      </div>
-
-      <!-- Student Table (Desktop) + Phone Cards (Mobile) -->
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">${escapeHtml(t(ui.lang, 'studentPerformanceTable'))} (${filtered.length})</h2>
-          <div class="row-wrap">
-            <input type="search" id="sup-search" class="input" style="width: 190px; padding: 6px 10px;" placeholder="${escapeHtml(t(ui.lang, 'searchStudents'))}" value="${escapeHtml(ui.supervisorSearch)}" />
-            <select id="sup-circle-filter" class="select" style="width: auto; padding: 6px 10px; font-size: 12px;">
-              <option value="all">${escapeHtml(t(ui.lang, 'allCircles'))}</option>
-              ${managedCircles.map((c) => `<option value="${c.id}" ${ui.supervisorCircleFilter === c.id ? 'selected' : ''}>${escapeHtml(getCircleName(c))}</option>`).join('')}
-            </select>
-            <select id="sup-stage-filter" class="select" style="width: auto; padding: 6px 10px; font-size: 12px;">
-              <option value="all">${escapeHtml(t(ui.lang, 'allStages'))}</option>
-              ${STAGES.map((st) => `<option value="${st.id}" ${ui.supervisorStageFilter === st.id ? 'selected' : ''}>${escapeHtml(stageText(st.id))}</option>`).join('')}
-            </select>
-            <button type="button" class="btn btn-sm ${ui.supervisorFilter === 'all' ? 'btn-primary' : ''}" data-sup-filter="all">${escapeHtml(t(ui.lang, 'filterAll'))}</button>
-            <button type="button" class="btn btn-sm ${ui.supervisorFilter === 'excelling' ? 'btn-primary' : ''}" data-sup-filter="excelling">${escapeHtml(t(ui.lang, 'filterExcelling'))}</button>
-            <button type="button" class="btn btn-sm ${ui.supervisorFilter === 'at_risk' ? 'btn-primary' : ''}" data-sup-filter="at_risk">${escapeHtml(t(ui.lang, 'filterAtRisk'))}</button>
-          </div>
-        </div>
-
-        <!-- Desktop Table -->
-        <div class="table-wrap desktop-student-table">
-          <table>
-            <thead>
-              <tr>
-                <th>${escapeHtml(t(ui.lang, 'colStudent'))}</th>
-                <th>${escapeHtml(t(ui.lang, 'colCircle'))}</th>
-                <th>${escapeHtml(t(ui.lang, 'stageLabel'))}</th>
-                <th>${escapeHtml(t(ui.lang, 'colActiveJuz'))}</th>
-                <th>${escapeHtml(t(ui.lang, 'colMastery'))}</th>
-                <th>${escapeHtml(t(ui.lang, 'colDensity'))}</th>
-                <th>${escapeHtml(t(ui.lang, 'colPace'))}</th>
-                <th>${escapeHtml(t(ui.lang, 'colEstDate'))}</th>
-                <th>${escapeHtml(t(ui.lang, 'colAttendance'))}</th>
-                <th>${escapeHtml(t(ui.lang, 'colActions'))}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${filtered
-                .map(({ student, analytics }) => {
-                  const circle = getCircle(student.circleId);
-                  const estText = analytics.completionStatus === 'completed' ? t(ui.lang, 'juzCompletedLabel') : analytics.estimatedCompletionDate ? formatDate(analytics.estimatedCompletionDate, ui.lang) : '—';
-                  return `
-                    <tr>
-                      <td>
-                        <strong>${escapeHtml(getStudentName(student))}</strong>
-                        <div class="muted" style="font-family:monospace; font-size:11px;" dir="ltr">${escapeHtml(student.username)} / ${escapeHtml(student.password)}</div>
-                        ${student.parentWhatsapp || student.whatsapp ? `<div class="muted" style="font-size:11px;" dir="ltr">💬 ${escapeHtml(student.parentWhatsapp || student.whatsapp)}</div>` : ''}
-                      </td>
-                      <td>
-                        <div class="muted">${escapeHtml(getCircleName(circle))}</div>
-                        ${regionBadge(circle.region)}
-                      </td>
-                      <td>${stageBadge(student.stage)}</td>
-                      <td>${escapeHtml(t(ui.lang, 'juzLabel'))} ${analytics.activeJuz.num} (${analytics.activeJuz.percent}%)</td>
-                      <td><span class="badge badge-${analytics.masteryBand}">${analytics.overallMasteryScore}%</span></td>
-                      <td>${analytics.overallErrorDensity}</td>
-                      <td>${analytics.weeklyPace} ${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</td>
-                      <td>${escapeHtml(estText)}</td>
-                      <td>${analytics.attendanceRate}%</td>
-                      <td>
-                        <div class="row-wrap">
-                          <button type="button" class="btn btn-primary btn-sm" data-followup-student="${student.id}">${escapeHtml(t(ui.lang, 'followUpBtn'))}</button>
-                          <button type="button" class="btn btn-gold btn-sm" data-send-report-student="${student.id}">${escapeHtml(t(ui.lang, 'sendReportBtn'))}</button>
-                          <button type="button" class="btn btn-sm" data-move-circle-student="${student.id}">⇄ ${escapeHtml(t(ui.lang, 'moveCircleBtn'))}</button>
-                          <button type="button" class="btn btn-sm" data-goto-student="${student.id}">${escapeHtml(t(ui.lang, 'viewMap'))}</button>
-                          <button type="button" class="btn btn-sm" data-edit-student="${student.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
-                          <button type="button" class="btn-danger-ghost" data-del-student="${student.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>
-                        </div>
-                      </td>
-                    </tr>
-                  `;
-                })
-                .join('')}
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Phone-Friendly Student Cards (Auto-shown on phones <= 760px) -->
-        <div class="mobile-student-cards">
-          ${filtered
-            .map(({ student, analytics }) => {
-              const circle = getCircle(student.circleId);
-              return `
-                <div class="mobile-student-card">
-                  <div class="row-between">
-                    <div>
-                      <strong style="font-size:15px;">${escapeHtml(getStudentName(student))}</strong>
-                      <div class="row-wrap" style="margin-top:4px; gap:5px;">
-                        ${stageBadge(student.stage)}
-                        ${regionBadge(circle.region)}
-                      </div>
-                    </div>
-                    <span class="badge badge-${analytics.masteryBand}" style="font-size:13px;">${analytics.overallMasteryScore}%</span>
-                  </div>
-                  <div class="muted" style="font-size:12.5px;">
-                    ${escapeHtml(getCircleName(circle))} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${analytics.activeJuz.num} (${analytics.activeJuz.percent}%) · ${escapeHtml(t(ui.lang, 'colAttendance'))}: ${analytics.attendanceRate}%
-                  </div>
-                  <div class="row-wrap" style="gap:6px;">
-                    <button type="button" class="btn btn-primary btn-sm" style="flex:1;" data-followup-student="${student.id}">${escapeHtml(t(ui.lang, 'followUpBtn'))}</button>
-                    <button type="button" class="btn btn-gold btn-sm" style="flex:1;" data-send-report-student="${student.id}">${escapeHtml(t(ui.lang, 'sendReportBtn'))}</button>
-                  </div>
-                  <div class="row-wrap" style="gap:6px;">
-                    <button type="button" class="btn btn-sm" data-move-circle-student="${student.id}">⇄ ${escapeHtml(t(ui.lang, 'moveCircleBtn'))}</button>
-                    <button type="button" class="btn btn-sm" data-goto-student="${student.id}">${escapeHtml(t(ui.lang, 'viewMap'))}</button>
-                    <button type="button" class="btn btn-sm" data-edit-student="${student.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
-                    <button type="button" class="btn-danger-ghost" data-del-student="${student.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>
-                  </div>
-                </div>
-              `;
+          <div class="card-header"><h2 class="card-title">${escapeHtml(t(ui.lang, 'mistakeDistribution'))}</h2></div>
+          ${Object.keys(MISTAKE_WEIGHTS)
+            .map((key) => {
+              const wt = summary.circleWeighted[key], cnt = summary.circleMistakes[key], pct = Math.round((wt / maxWeighted) * 100);
+              return `<div class="bar-row"><span style="font-size: 13px; font-weight: 600;">${escapeHtml(t(ui.lang, `mistakes.${key}`))}</span><div class="bar-track"><div class="bar-fill" style="width: ${pct}%; background: ${barColors[key]};"></div></div><span class="muted" style="text-align: end; font-variant-numeric: tabular-nums;">${wt.toFixed(2)} (${cnt})</span></div>`;
             })
             .join('')}
         </div>
-      </div>
 
-      <!-- Deleted Students Archive -->
-      <div class="card">
-        <div class="card-header">
-          <h2 class="card-title">${escapeHtml(t(ui.lang, 'archiveSectionTitle'))} (${archived.length})</h2>
-          ${archived.length > 0 ? `<div class="row-wrap"><button type="button" class="btn btn-sm" id="export-archive-excel-btn">↓ ${escapeHtml(t(ui.lang, 'exportArchiveExcelBtn'))}</button><button type="button" class="btn btn-sm" id="export-archive-json-btn">↓ ${escapeHtml(t(ui.lang, 'exportArchiveJsonBtn'))}</button></div>` : ''}
+        <div class="card">
+          <div class="card-header" style="margin-bottom:10px;"><h2 class="card-title">📦 ${escapeHtml(t(ui.lang, 'tabReportsData'))}</h2></div>
+          <div class="app-tools-grid">
+            ${isSuperiorUser(ui.authUser) ? `<button type="button" class="app-tool-btn is-primary" id="sup-open-db-backup-btn">${escapeHtml(t(ui.lang, 'dbBackupBtn'))}</button>` : ''}
+            <button type="button" class="app-tool-btn is-primary" id="export-excel-btn">↓ ${escapeHtml(t(ui.lang, 'exportExcelBtn'))}</button>
+            <button type="button" class="app-tool-btn" id="export-word-btn">↓ ${escapeHtml(t(ui.lang, 'exportWordBtn'))}</button>
+            <button type="button" class="app-tool-btn" id="import-excel-btn">↑ ${escapeHtml(t(ui.lang, 'importExcelBtn'))}</button>
+            <button type="button" class="app-tool-btn" id="paste-import-btn">📋 ${escapeHtml(t(ui.lang, 'pasteImportBtn'))}</button>
+            <button type="button" class="app-tool-btn" id="download-template-btn">📑 ${escapeHtml(t(ui.lang, 'downloadTemplateBtn'))}</button>
+            <button type="button" class="app-tool-btn" id="export-backup-json-btn">↓ ${escapeHtml(t(ui.lang, 'exportBackupJsonBtn'))}</button>
+            <button type="button" class="app-tool-btn" id="export-csv-btn">↓ ${escapeHtml(t(ui.lang, 'exportCsvBtn'))}</button>
+            ${isTop ? `<button type="button" class="app-tool-btn" id="reset-demo-btn">↺ ${escapeHtml(t(ui.lang, 'resetDemoBtn'))}</button>` : ''}
+          </div>
         </div>
-        ${
-          archived.length === 0
-            ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'archiveEmpty'))}</p>`
-            : `<div class="stack-sm">
-                ${archived
-                  .map(
-                    (arch) => `
-                  <div style="border: 1px solid var(--border); border-radius: 10px; padding: 11px 14px; background: var(--surface-subtle); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px;">
-                    <div>
-                      <strong>${escapeHtml(ui.lang === 'ar' ? arch.student.nameAr : arch.student.nameEn)}</strong>
-                      ${stageBadge(arch.student.stage)}
-                      <div class="muted" style="margin-top: 2px;">
-                        ${escapeHtml(ui.lang === 'ar' ? arch.circleNameAr : arch.circleNameEn)} ·
-                        ${escapeHtml(t(ui.lang, 'archivedOnLabel'))}: ${escapeHtml(formatDate((arch.archivedAt || '').slice(0, 10), ui.lang))} ·
-                        ${(arch.sessions || []).length} ${escapeHtml(t(ui.lang, 'sessionsLogged'))} ·
-                        ${escapeHtml(t(ui.lang, 'masteryScore'))}: ${arch.summary?.overallMasteryScore ?? 0}%
-                        ${arch.reason ? ` · ${escapeHtml(t(ui.lang, 'archiveReasonCol'))}: ${escapeHtml(arch.reason)}` : ''}
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">🗄️ ${escapeHtml(t(ui.lang, 'archiveSectionTitle'))} (${archived.length})</h2>
+            ${archived.length > 0 ? `<div class="row-wrap"><button type="button" class="btn btn-sm" id="export-archive-excel-btn">↓ ${escapeHtml(t(ui.lang, 'exportArchiveExcelBtn'))}</button><button type="button" class="btn btn-sm" id="export-archive-json-btn">↓ ${escapeHtml(t(ui.lang, 'exportArchiveJsonBtn'))}</button></div>` : ''}
+          </div>
+          ${
+            archived.length === 0
+              ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'archiveEmpty'))}</p>`
+              : `<div class="stack-sm">
+                  ${archived
+                    .map(
+                      (arch) => `
+                    <div class="card-flat row-between" style="flex-wrap:wrap; gap:10px;">
+                      <div>
+                        <strong>${escapeHtml(ui.lang === 'ar' ? arch.student.nameAr : arch.student.nameEn)}</strong>
+                        ${stageBadge(arch.student.stage)}
+                        <div class="muted" style="margin-top: 2px;">
+                          ${escapeHtml(ui.lang === 'ar' ? arch.circleNameAr : arch.circleNameEn)} · ${(arch.sessions || []).length} ${escapeHtml(t(ui.lang, 'sessionsLogged'))}
+                        </div>
+                      </div>
+                      <div class="row-wrap">
+                        <button type="button" class="btn btn-sm" data-review-archive="${arch.archiveId}">${escapeHtml(t(ui.lang, 'reviewArchiveBtn'))}</button>
+                        <button type="button" class="btn btn-primary btn-sm" data-restore-archive="${arch.archiveId}">${escapeHtml(t(ui.lang, 'restoreStudentBtn'))}</button>
+                        ${isTop ? `<button type="button" class="btn-danger-ghost" data-purge-archive="${arch.archiveId}">${escapeHtml(t(ui.lang, 'permanentDeleteBtn'))}</button>` : ''}
                       </div>
                     </div>
-                    <div class="row-wrap">
-                      <button type="button" class="btn btn-sm" data-review-archive="${arch.archiveId}">${escapeHtml(t(ui.lang, 'reviewArchiveBtn'))}</button>
-                      <button type="button" class="btn btn-primary btn-sm" data-restore-archive="${arch.archiveId}">${escapeHtml(t(ui.lang, 'restoreStudentBtn'))}</button>
-                      ${isTop ? `<button type="button" class="btn-danger-ghost" data-purge-archive="${arch.archiveId}">${escapeHtml(t(ui.lang, 'permanentDeleteBtn'))}</button>` : ''}
-                    </div>
-                  </div>
-                `
-                  )
-                  .join('')}
-              </div>`
-        }
-      </div>
+                  `
+                    )
+                    .join('')}
+                </div>`
+          }
+        </div>
+      </div>`
+      }
     </section>
   `;
 }
@@ -3031,8 +3120,196 @@ function renderAdminUsersView() {
     return true;
   });
 
-  const devPortalMarkup = isSupActor
-    ? `
+  const activeAdminTab =
+    ui.adminSubTab === 'dev' && !isSupActor
+      ? 'users'
+      : ui.adminSubTab || 'users';
+
+  return `
+    <section class="stack-md">
+      <!-- Compact Header & Add Buttons -->
+      <div class="card" style="padding: 14px 16px;">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+          <h2 class="card-title" style="font-size:16px;">🛡️ ${escapeHtml(t(ui.lang, 'adminPageTitle'))}</h2>
+          <div class="row-wrap" style="gap:6px;">
+            <button type="button" class="btn btn-primary btn-sm" id="open-add-user-btn">${escapeHtml(t(ui.lang, 'addUserBtn'))}</button>
+            <button type="button" class="btn btn-gold btn-sm" id="open-add-student-btn">+ ${escapeHtml(t(ui.lang, 'addStudentBtn'))}</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mobile-First Segmented Switcher -->
+      <div class="app-seg-tabs no-print" role="tablist">
+        <button type="button" class="app-seg-tab ${activeAdminTab === 'users' ? 'active' : ''}" data-admin-subtab="users">
+          <span>👥 ${escapeHtml(t(ui.lang, 'tabUsersList'))}</span>
+          <span class="app-seg-badge">${allUsers.length}</span>
+        </button>
+        <button type="button" class="app-seg-tab ${activeAdminTab === 'colors' ? 'active' : ''}" data-admin-subtab="colors">
+          <span>🎨 ${escapeHtml(t(ui.lang, 'tabCategoryColors'))}</span>
+        </button>
+        ${
+          isSupActor
+            ? `<button type="button" class="app-seg-tab ${activeAdminTab === 'dev' ? 'active' : ''}" data-admin-subtab="dev">
+                 <span>💻 ${escapeHtml(t(ui.lang, 'tabDevPortal'))}</span>
+               </button>`
+            : ''
+        }
+      </div>
+
+      ${
+        activeAdminTab === 'users'
+          ? `
+      <!-- SUBTAB 1: MINIMAL USERS LIST -->
+      <div class="stack-sm">
+        <div class="app-search-row">
+          <input type="search" id="admin-user-search-input" class="app-search-input" placeholder="🔍 ${escapeHtml(t(ui.lang, 'adminSearchUsersPlaceholder'))}" value="${escapeHtml(ui.adminUserSearch || '')}" />
+          <button type="button" class="btn btn-sm" id="admin-toggle-user-details-btn" style="flex-shrink:0;">
+            ${escapeHtml(ui.adminShowUserDetails ? t(ui.lang, 'hideFullDetailsBtn') : t(ui.lang, 'showFullDetailsBtn'))}
+          </button>
+        </div>
+
+        <div class="app-pill-strip">
+          <button type="button" class="btn btn-sm ${ui.adminCatFilter === 'all' ? 'btn-primary' : ''}" data-admin-cat-filter="all">
+            ${escapeHtml(t(ui.lang, 'allCategoriesTab'))} (${allUsers.length})
+          </button>
+          ${USER_CATEGORY_ORDER.map((catId) => {
+            const cat = getUserCategory(state, catId);
+            const active = ui.adminCatFilter === catId;
+            const style = active
+              ? `background:${cat.color}; color:#ffffff; border-color:${cat.color};`
+              : `background:${cat.bgColor}; color:${cat.color}; border-color:${cat.color}44;`;
+            return `
+              <button type="button" class="btn btn-sm" style="${style}" data-admin-cat-filter="${catId}">
+                ${escapeHtml(cat.icon || '')} ${escapeHtml(ui.lang === 'ar' ? cat.labelAr : cat.labelEn)} (${countsByCat[catId] || 0})
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="admin-user-grid">
+          ${filteredUsers
+            .map((u) => {
+              const cat = getUserCategory(state, u.categoryId);
+              const enabledPerms = PERMISSION_KEYS.filter((k) => u.permissions?.[k]);
+              const canManageTarget = !u.isSuperior || isSupActor;
+              const circleObj = u.circleId ? state.circles.find((c) => c.id === u.circleId) : null;
+              const editAttr =
+                u.entityType === 'supervisor'
+                  ? `data-edit-supervisor="${u.id}"`
+                  : u.entityType === 'teacher'
+                    ? `data-edit-teacher="${u.id}"`
+                    : `data-edit-student="${u.id}"`;
+              const delAttr =
+                u.entityType === 'supervisor'
+                  ? `data-del-supervisor="${u.id}"`
+                  : u.entityType === 'teacher'
+                    ? `data-del-teacher="${u.id}"`
+                    : `data-del-student="${u.id}"`;
+
+              return `
+                <div class="admin-user-card ${u.active ? '' : 'is-suspended'}" style="border-inline-start: 4px solid ${escapeHtml(cat.color)};">
+                  <div class="row-between" style="gap: 6px; flex-wrap: wrap;">
+                    ${renderUserCategoryBadge(u)}
+                    <span class="badge ${u.active ? 'badge-excellent' : 'badge-atRisk'}" style="font-size: 11px;">
+                      ${escapeHtml(u.active ? t(ui.lang, 'accountActiveLabel') : t(ui.lang, 'accountSuspendedLabel'))}
+                    </span>
+                  </div>
+                  <div>
+                    <strong style="font-size: 14.5px;">${escapeHtml(ui.lang === 'ar' ? u.nameAr : u.nameEn)}</strong>
+                    ${circleObj ? `<div class="muted" style="font-size: 12px;">${escapeHtml(getCircleName(circleObj))}</div>` : ''}
+                  </div>
+                  ${
+                    ui.adminShowUserDetails
+                      ? `<div class="muted" dir="ltr" style="font-family: monospace; font-size: 11.5px; word-break: break-all;">
+                           🔑 ${escapeHtml(u.username)} / ${escapeHtml(u.password)}
+                           ${u.email ? ` · ✉ ${escapeHtml(u.email)}` : ''}${u.whatsapp ? ` · 💬 ${escapeHtml(u.whatsapp)}` : ''}
+                         </div>
+                         <div class="row-wrap" style="gap: 5px;">
+                           ${u.level === 2 ? (u.regions || []).map((r) => regionBadge(r)).join('') : ''}
+                           ${u.stage ? stageBadge(u.stage) : ''}
+                         </div>
+                         <div class="perm-chips">
+                           ${
+                             enabledPerms.length === 0
+                               ? `<span class="muted" style="font-size: 11px;">—</span>`
+                               : enabledPerms
+                                   .map((k) => `<span class="perm-chip ${k === 'canAccessDevTools' ? 'is-dev' : ''}">${escapeHtml(t(ui.lang, `perms.${k}`))}</span>`)
+                                   .join('')
+                           }
+                         </div>`
+                      : ''
+                  }
+                  <div class="row-wrap" style="gap: 6px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border);">
+                    ${
+                      canManageTarget
+                        ? `<button type="button" class="btn btn-primary btn-sm" style="flex:1;" data-open-user-perms="${u.entityType}:${u.id}">${escapeHtml(t(ui.lang, 'editPermissionsBtn'))}</button>
+                           <button type="button" class="btn btn-sm" ${editAttr}>${escapeHtml(t(ui.lang, 'editBtn'))}</button>
+                           ${
+                             ui.adminShowUserDetails && !u.isSuperior
+                               ? `<button type="button" class="btn btn-sm" data-toggle-user-active="${u.entityType}:${u.id}" data-next-active="${!u.active}">
+                                    ${escapeHtml(u.active ? t(ui.lang, 'suspendAccountBtn') : t(ui.lang, 'activateAccountBtn'))}
+                                  </button>
+                                  <button type="button" class="btn-danger-ghost" ${delAttr}>${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>`
+                               : ''
+                           }`
+                        : `<span class="muted" style="font-size: 11.5px;">🔒 ${escapeHtml(t(ui.lang, 'superiorProtectedHint'))}</span>`
+                    }
+                  </div>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      </div>`
+          : activeAdminTab === 'colors'
+            ? `
+      <!-- SUBTAB 2: CATEGORY COLORS CUSTOMIZER -->
+      <form class="card" id="admin-category-colors-form">
+        <div class="card-header" style="margin-bottom: 10px;">
+          <div>
+            <h2 class="card-title">${escapeHtml(t(ui.lang, 'adminCatColorsTitle'))}</h2>
+            <div class="muted" style="font-size: 12px; margin-top: 2px;">${escapeHtml(t(ui.lang, 'adminCatColorsHint'))}</div>
+          </div>
+          <div class="row-wrap" style="gap: 6px;">
+            <button type="button" class="btn btn-sm" id="reset-category-colors-btn">${escapeHtml(t(ui.lang, 'resetCategoryColorsBtn'))}</button>
+            <button type="submit" class="btn btn-primary btn-sm" id="save-category-colors-btn">${escapeHtml(t(ui.lang, 'saveCategoryColorsBtn'))}</button>
+          </div>
+        </div>
+        <div class="admin-cat-grid">
+          ${USER_CATEGORY_ORDER.map((catId) => {
+            const cat = getUserCategory(state, catId);
+            return `
+              <div class="admin-cat-card" style="border-top: 3px solid ${escapeHtml(cat.color)};">
+                <div class="row-between" style="gap: 6px;">
+                  ${renderUserCategoryBadge(catId)}
+                  <span class="muted" style="font-size: 11.5px; font-weight: 700;">L${cat.level} · ${countsByCat[catId] || 0}</span>
+                </div>
+                <div class="admin-color-pickers">
+                  <label class="admin-color-field">
+                    <span>${escapeHtml(t(ui.lang, 'catColorTextLabel'))}</span>
+                    <input type="color" id="cat-color-${catId}" value="${escapeHtml(cat.color)}" />
+                  </label>
+                  <label class="admin-color-field">
+                    <span>${escapeHtml(t(ui.lang, 'catColorBgLabel'))}</span>
+                    <input type="color" id="cat-bg-${catId}" value="${escapeHtml(cat.bgColor)}" />
+                  </label>
+                </div>
+                <div class="form-field">
+                  <label for="cat-ar-${catId}">${escapeHtml(t(ui.lang, 'catNameArLabel'))}</label>
+                  <input id="cat-ar-${catId}" class="input" value="${escapeHtml(cat.labelAr)}" style="padding: 6px 8px; font-size: 12.5px;" />
+                </div>
+                <div class="form-field">
+                  <label for="cat-en-${catId}">${escapeHtml(t(ui.lang, 'catNameEnLabel'))}</label>
+                  <input id="cat-en-${catId}" class="input" dir="ltr" value="${escapeHtml(cat.labelEn)}" style="padding: 6px 8px; font-size: 12.5px;" />
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </form>`
+            : isSupActor
+              ? `
+      <!-- SUBTAB 3: EXCLUSIVE DEVELOPER PORTAL (SUPERIOR ONLY) -->
       <div class="card dev-portal-card" id="superior-dev-portal">
         <div class="card-header" style="margin-bottom: 10px;">
           <div>
@@ -3079,177 +3356,15 @@ function renderAdminUsersView() {
             <span class="muted" dir="ltr" style="font-size:11px; font-family:monospace;">suratmp3.com/quran/reciters/46</span>
           </a>
         </div>
-        <div class="row-wrap" style="gap: 8px;">
-          <button type="button" class="btn btn-primary btn-sm" id="dev-open-db-sync-btn">${escapeHtml(t(ui.lang, 'devActionDbSync'))}</button>
-          <button type="button" class="btn btn-sm" id="dev-open-cloud-sync-btn">${escapeHtml(t(ui.lang, 'devActionCloudSync'))}</button>
-          <button type="button" class="btn btn-sm" id="dev-toggle-offline-btn">${escapeHtml(t(ui.lang, 'devActionOfflineSim'))} (${ui.simulatedOffline ? 'ON' : 'OFF'})</button>
-          <button type="button" class="btn btn-gold btn-sm" id="dev-download-json-btn">${escapeHtml(t(ui.lang, 'devActionFullBackup'))}</button>
+        <div class="app-tools-grid">
+          <button type="button" class="app-tool-btn is-primary" id="dev-open-db-sync-btn">${escapeHtml(t(ui.lang, 'devActionDbSync'))}</button>
+          <button type="button" class="app-tool-btn" id="dev-open-cloud-sync-btn">${escapeHtml(t(ui.lang, 'devActionCloudSync'))}</button>
+          <button type="button" class="app-tool-btn" id="dev-toggle-offline-btn">${escapeHtml(t(ui.lang, 'devActionOfflineSim'))} (${ui.simulatedOffline ? 'ON' : 'OFF'})</button>
+          <button type="button" class="app-tool-btn" id="dev-download-json-btn">${escapeHtml(t(ui.lang, 'devActionFullBackup'))}</button>
         </div>
-      </div>
-    `
-    : '';
-
-  return `
-    <section class="stack-md">
-      <!-- 1. Header, Category Filters & Search -->
-      <div class="card">
-        <div class="card-header" style="margin-bottom: 10px;">
-          <div>
-            <h2 class="card-title">🛡️ ${escapeHtml(t(ui.lang, 'adminPageTitle'))}</h2>
-            <div class="muted" style="font-size: 12.5px; margin-top: 2px;">${escapeHtml(t(ui.lang, 'adminPageSubtitle'))}</div>
-          </div>
-          <div class="row-wrap">
-            <button type="button" class="btn btn-primary btn-sm" id="open-add-user-btn">${escapeHtml(t(ui.lang, 'addUserBtn'))}</button>
-            <button type="button" class="btn btn-gold btn-sm" id="open-add-student-btn">+ ${escapeHtml(t(ui.lang, 'addStudentBtn'))}</button>
-          </div>
-        </div>
-        <div class="row-wrap" style="gap: 6px; margin-bottom: 10px;">
-          <button type="button" class="btn btn-sm ${ui.adminCatFilter === 'all' ? 'btn-primary' : ''}" data-admin-cat-filter="all">
-            ${escapeHtml(t(ui.lang, 'allCategoriesTab'))} (${allUsers.length})
-          </button>
-          ${USER_CATEGORY_ORDER.map((catId) => {
-            const cat = getUserCategory(state, catId);
-            const active = ui.adminCatFilter === catId;
-            const style = active
-              ? `background:${cat.color}; color:#ffffff; border-color:${cat.color};`
-              : `background:${cat.bgColor}; color:${cat.color}; border-color:${cat.color}44;`;
-            return `
-              <button type="button" class="btn btn-sm" style="${style}" data-admin-cat-filter="${catId}">
-                ${escapeHtml(cat.icon || '')} ${escapeHtml(ui.lang === 'ar' ? cat.labelAr : cat.labelEn)} (${countsByCat[catId] || 0})
-              </button>
-            `;
-          }).join('')}
-        </div>
-        <input type="search" id="admin-user-search-input" class="input" placeholder="${escapeHtml(t(ui.lang, 'adminSearchUsersPlaceholder'))}" value="${escapeHtml(ui.adminUserSearch || '')}" />
-      </div>
-
-      <!-- 2. Categorized Users Control Grid -->
-      <div class="card">
-        <div class="card-header" style="margin-bottom: 10px;">
-          <h2 class="card-title">${escapeHtml(t(ui.lang, 'adminUsersListTitle'))} (${filteredUsers.length})</h2>
-        </div>
-        <div class="admin-user-grid">
-          ${filteredUsers
-            .map((u) => {
-              const cat = getUserCategory(state, u.categoryId);
-              const enabledPerms = PERMISSION_KEYS.filter((k) => u.permissions?.[k]);
-              const canManageTarget = !u.isSuperior || isSupActor;
-              const circleObj = u.circleId ? state.circles.find((c) => c.id === u.circleId) : null;
-              const editAttr =
-                u.entityType === 'supervisor'
-                  ? `data-edit-supervisor="${u.id}"`
-                  : u.entityType === 'teacher'
-                    ? `data-edit-teacher="${u.id}"`
-                    : `data-edit-student="${u.id}"`;
-              const delAttr =
-                u.entityType === 'supervisor'
-                  ? `data-del-supervisor="${u.id}"`
-                  : u.entityType === 'teacher'
-                    ? `data-del-teacher="${u.id}"`
-                    : `data-del-student="${u.id}"`;
-
-              return `
-                <div class="admin-user-card ${u.active ? '' : 'is-suspended'}" style="border-inline-start: 4px solid ${escapeHtml(cat.color)};">
-                  <div class="row-between" style="gap: 6px; flex-wrap: wrap;">
-                    ${renderUserCategoryBadge(u)}
-                    <span class="badge ${u.active ? 'badge-excellent' : 'badge-atRisk'}" style="font-size: 11px;">
-                      ${escapeHtml(u.active ? t(ui.lang, 'accountActiveLabel') : t(ui.lang, 'accountSuspendedLabel'))}
-                    </span>
-                  </div>
-                  <div>
-                    <strong style="font-size: 14px;">${escapeHtml(ui.lang === 'ar' ? u.nameAr : u.nameEn)}</strong>
-                    <div class="muted" style="font-size: 11.5px;">${escapeHtml(ui.lang === 'ar' ? u.nameEn : u.nameAr)}</div>
-                  </div>
-                  <div class="muted" dir="ltr" style="font-family: monospace; font-size: 11.5px; word-break: break-all;">
-                    🔑 ${escapeHtml(u.username)} / ${escapeHtml(u.password)}
-                    ${u.email ? ` · ✉ ${escapeHtml(u.email)}` : ''}${u.whatsapp ? ` · 💬 ${escapeHtml(u.whatsapp)}` : ''}
-                  </div>
-                  <div class="row-wrap" style="gap: 5px;">
-                    ${u.level === 2 ? (u.regions || []).map((r) => regionBadge(r)).join('') : ''}
-                    ${circleObj ? `<span class="badge badge-good">${escapeHtml(getCircleName(circleObj))}</span>` : ''}
-                    ${u.stage ? stageBadge(u.stage) : ''}
-                  </div>
-                  <div class="perm-chips">
-                    ${
-                      enabledPerms.length === 0
-                        ? `<span class="muted" style="font-size: 11px;">—</span>`
-                        : enabledPerms
-                            .map(
-                              (k) => `<span class="perm-chip ${k === 'canAccessDevTools' ? 'is-dev' : ''}">${escapeHtml(t(ui.lang, `perms.${k}`))}</span>`
-                            )
-                            .join('')
-                    }
-                  </div>
-                  <div class="row-wrap" style="gap: 6px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border);">
-                    ${
-                      canManageTarget
-                        ? `<button type="button" class="btn btn-primary btn-sm" data-open-user-perms="${u.entityType}:${u.id}">${escapeHtml(t(ui.lang, 'editPermissionsBtn'))}</button>
-                           <button type="button" class="btn btn-sm" ${editAttr}>${escapeHtml(t(ui.lang, 'editBtn'))}</button>
-                           ${
-                             !u.isSuperior
-                               ? `<button type="button" class="btn btn-sm" data-toggle-user-active="${u.entityType}:${u.id}" data-next-active="${!u.active}">
-                                    ${escapeHtml(u.active ? t(ui.lang, 'suspendAccountBtn') : t(ui.lang, 'activateAccountBtn'))}
-                                  </button>
-                                  <button type="button" class="btn-danger-ghost" ${delAttr}>${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>`
-                               : ''
-                           }`
-                        : `<span class="muted" style="font-size: 11.5px;">🔒 ${escapeHtml(t(ui.lang, 'superiorProtectedHint'))}</span>`
-                    }
-                  </div>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
-      </div>
-
-      <!-- 3. User Category Colors & Names Customizer -->
-      <form class="card" id="admin-category-colors-form">
-        <div class="card-header" style="margin-bottom: 10px;">
-          <div>
-            <h2 class="card-title">${escapeHtml(t(ui.lang, 'adminCatColorsTitle'))}</h2>
-            <div class="muted" style="font-size: 12px; margin-top: 2px;">${escapeHtml(t(ui.lang, 'adminCatColorsHint'))}</div>
-          </div>
-          <div class="row-wrap" style="gap: 6px;">
-            <button type="button" class="btn btn-sm" id="reset-category-colors-btn">${escapeHtml(t(ui.lang, 'resetCategoryColorsBtn'))}</button>
-            <button type="submit" class="btn btn-primary btn-sm" id="save-category-colors-btn">${escapeHtml(t(ui.lang, 'saveCategoryColorsBtn'))}</button>
-          </div>
-        </div>
-        <div class="admin-cat-grid">
-          ${USER_CATEGORY_ORDER.map((catId) => {
-            const cat = getUserCategory(state, catId);
-            return `
-              <div class="admin-cat-card" style="border-top: 3px solid ${escapeHtml(cat.color)};">
-                <div class="row-between" style="gap: 6px;">
-                  ${renderUserCategoryBadge(catId)}
-                  <span class="muted" style="font-size: 11.5px; font-weight: 700;">L${cat.level} · ${countsByCat[catId] || 0}</span>
-                </div>
-                <div class="admin-color-pickers">
-                  <label class="admin-color-field">
-                    <span>${escapeHtml(t(ui.lang, 'catColorTextLabel'))}</span>
-                    <input type="color" id="cat-color-${catId}" value="${escapeHtml(cat.color)}" />
-                  </label>
-                  <label class="admin-color-field">
-                    <span>${escapeHtml(t(ui.lang, 'catColorBgLabel'))}</span>
-                    <input type="color" id="cat-bg-${catId}" value="${escapeHtml(cat.bgColor)}" />
-                  </label>
-                </div>
-                <div class="form-field">
-                  <label for="cat-ar-${catId}">${escapeHtml(t(ui.lang, 'catNameArLabel'))}</label>
-                  <input id="cat-ar-${catId}" class="input" value="${escapeHtml(cat.labelAr)}" style="padding: 6px 8px; font-size: 12.5px;" />
-                </div>
-                <div class="form-field">
-                  <label for="cat-en-${catId}">${escapeHtml(t(ui.lang, 'catNameEnLabel'))}</label>
-                  <input id="cat-en-${catId}" class="input" dir="ltr" value="${escapeHtml(cat.labelEn)}" style="padding: 6px 8px; font-size: 12.5px;" />
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </form>
-
-      <!-- 4. Exclusive Developer Code, Links & Sync Portal (Superior Only) -->
-      ${devPortalMarkup}
+      </div>`
+              : ''
+      }
     </section>
   `;
 }
@@ -3284,40 +3399,68 @@ function renderStudentView() {
   );
   const studentSurahNum = Number(ui.studentAudioSurah) || getSurahForPage(studentPage) || analytics.sessions[0]?.surahNum || activeJuzSurahs[0]?.num || 1;
   const savedMistakePages = getStudentMistakePages(student);
+  const totalSavedErrs = savedMistakePages.reduce((s, g) => s + g.count, 0);
   const canClearMistakes = canEditStudentProgress(state, ui.authUser, student.id);
+  const activeTab = ui.studentSubTab || 'mushaf';
 
   return `
     <section class="stack-md">
-      <div class="card">
-        <div class="card-header" style="margin-bottom: 0;">
-          <div>
-            <h2 class="card-title">${escapeHtml(t(ui.lang, 'studentPortalTitle'))}</h2>
-            <div class="row-wrap" style="margin-top:4px;">
-              <span class="muted">${escapeHtml(getCircleName(getCircle(student.circleId)))}</span>
-              ${regionBadge(getCircle(student.circleId).region)}
-              ${stageBadge(student.stage)}
-              ${savedLastPage > 0 ? `<span class="badge badge-good">📖 ${escapeHtml(t(ui.lang, 'lastSavedPageLabel'))}: ${savedLastPage}</span>` : ''}
+      <!-- Compact Mobile Student Hero Card -->
+      <div class="student-hero-card">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom: 10px;">
+          <div style="min-width:0;">
+            <h2 style="margin:0; font-size:18px; font-weight:800;">${escapeHtml(getStudentName(student))}</h2>
+            <div class="muted" style="font-size:12px; margin-top:2px;">
+              ${escapeHtml(getCircleName(getCircle(student.circleId)))} · ${escapeHtml(stageText(student.stage))}${savedLastPage > 0 ? ` · 📖 ص ${savedLastPage}` : ''}
             </div>
           </div>
-          <div class="row-wrap">
-            <button type="button" class="btn btn-gold btn-sm" data-send-report-student="${student.id}">${escapeHtml(t(ui.lang, 'sendReportBtn'))}</button>
+          <div class="row-wrap" style="gap:6px;">
+            <button type="button" class="btn btn-gold btn-sm" data-send-report-student="${student.id}">📤</button>
             ${
               scoped.students.length > 1
-                ? `<div class="row-wrap">
-                     <label for="student-view-select" class="muted">${escapeHtml(t(ui.lang, 'selectStudentView'))}</label>
-                     <select id="student-view-select" class="select" style="width: auto; min-width: 180px;">
-                       ${scoped.students.map((st) => `<option value="${st.id}" ${st.id === student.id ? 'selected' : ''}>${escapeHtml(getStudentName(st))}</option>`).join('')}
-                     </select>
-                   </div>`
+                ? `<select id="student-view-select" class="select" style="width:auto; max-width:170px; padding:5px 9px; font-size:12px; min-height:36px;">
+                     ${scoped.students.map((st) => `<option value="${st.id}" ${st.id === student.id ? 'selected' : ''}>${escapeHtml(getStudentName(st))}</option>`).join('')}
+                   </select>`
                 : ''
             }
           </div>
         </div>
+        <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; background: rgba(255,255,255,0.14); border-radius:12px; padding:10px 12px;">
+          <div>
+            <div style="font-size:11px; opacity:0.85;">${escapeHtml(t(ui.lang, 'masteryScore'))}</div>
+            <div style="font-size:19px; font-weight:800;">${analytics.overallMasteryScore}%</div>
+          </div>
+          <div>
+            <div style="font-size:11px; opacity:0.85;">${escapeHtml(t(ui.lang, 'juzLabel'))} ${analytics.activeJuz.num}</div>
+            <div style="font-size:19px; font-weight:800;">${analytics.activeJuz.percent}%</div>
+          </div>
+          <div>
+            <div style="font-size:11px; opacity:0.85;">${escapeHtml(t(ui.lang, 'pointsLabel'))}</div>
+            <div style="font-size:19px; font-weight:800;">${analytics.points.toLocaleString()}</div>
+          </div>
+        </div>
       </div>
 
+      <!-- Mobile-First 3-Tab Switcher -->
+      <div class="app-seg-tabs no-print" role="tablist">
+        <button type="button" class="app-seg-tab ${activeTab === 'mushaf' ? 'active' : ''}" data-student-subtab="mushaf">
+          <span>📖 ${escapeHtml(t(ui.lang, 'tabMushaf'))}</span>
+        </button>
+        <button type="button" class="app-seg-tab ${activeTab === 'map' ? 'active' : ''}" data-student-subtab="map">
+          <span>🗺️ ${escapeHtml(t(ui.lang, 'tabJuzMap'))}</span>
+          ${totalSavedErrs > 0 ? `<span class="app-seg-badge is-alert">${totalSavedErrs}</span>` : ''}
+        </button>
+        <button type="button" class="app-seg-tab ${activeTab === 'record' ? 'active' : ''}" data-student-subtab="record">
+          <span>📋 ${escapeHtml(t(ui.lang, 'tabMyRecord'))}</span>
+        </button>
+      </div>
+
+      ${
+        activeTab === 'mushaf'
+          ? `
+      <!-- TAB 1: AUDIO & SYNCHRONIZED INTERACTIVE MUSHAF -->
       ${renderQuranAudioBar(studentSurahNum, false, true)}
 
-      <!-- Synchronized Interactive Listening Mushaf for Student -->
       <div class="card">
         <div class="card-header">
           <div>
@@ -3344,56 +3487,15 @@ function renderStudentView() {
             surface: 'student',
           })}
         </div>
-      </div>
-
-      <!-- Saved Student Recitation Pages & Mistakes -->
+      </div>`
+          : activeTab === 'map'
+            ? `
+      <!-- TAB 2: 30-JUZ PROGRESS MAP & SAVED MISTAKES -->
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">${escapeHtml(t(ui.lang, 'savedMistakePagesTitle'))}</h2>
-          <span class="badge ${savedMistakePages.length === 0 ? 'badge-excellent' : 'badge-needsReview'}">${savedMistakePages.reduce((s, g) => s + g.count, 0)}</span>
+          <h2 class="card-title">${escapeHtml(t(ui.lang, 'juzMapTitle'))}</h2>
+          <span class="badge badge-good">${analytics.completedJuzCount} / 30</span>
         </div>
-        ${
-          savedMistakePages.length === 0
-            ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noSavedMistakePages'))}</p>`
-            : `<div class="stack-sm">
-                 ${savedMistakePages
-                   .map(
-                     (g) => `
-                   <div style="border:1px solid var(--border); border-radius:10px; padding:10px 12px; background:var(--surface-subtle);">
-                     <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:6px;">
-                       <strong>${escapeHtml(t(ui.lang, 'mushafPageLabel'))} ${g.page} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${pageToJuz(g.page)} (${g.count})</strong>
-                       <div class="row-wrap" style="gap:4px;">
-                         <button type="button" class="btn btn-primary btn-sm" data-mushaf-nav="${g.page}" data-nav-surface="student">${escapeHtml(t(ui.lang, 'loadMistakesIntoMushafBtn'))}</button>
-                       </div>
-                     </div>
-                     <div class="row-wrap" style="gap:6px;">
-                       ${g.mistakes
-                         .map(
-                           (err) => `<span class="badge badge-needsReview" style="gap:6px;">
-                             ${escapeHtml(getSurahName(err.surahNum))} : ${err.ayahNum} — ${escapeHtml(t(ui.lang, `mistakes.${err.type}`))} (${err.count || 1}x)
-                             ${canClearMistakes ? `<button type="button" class="btn btn-sm" style="padding:1px 6px; font-size:11px;" data-clear-student-mistake="${student.id}" data-page="${g.page}" data-ayah-key="${err.key}">${escapeHtml(t(ui.lang, 'clearMistakeBtn'))}</button>` : ''}
-                           </span>`
-                         )
-                         .join('')}
-                     </div>
-                   </div>
-                 `
-                   )
-                   .join('')}
-               </div>`
-        }
-      </div>
-
-      <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'pointsLabel'))}</div><div class="kpi-value" style="color: var(--gold);">${analytics.points.toLocaleString()}</div><div class="kpi-sub">${analytics.unlockedBadgesCount} / ${analytics.badges.length} ${escapeHtml(t(ui.lang, 'unlocked'))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'completedJuzLabel'))}</div><div class="kpi-value" style="color: var(--primary);">${analytics.completedJuzCount} / 30</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'juzLabel'))} ${analytics.activeJuz.num}: ${analytics.activeJuz.percent}%</div></div>
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'masteryScore'))}</div><div class="kpi-value">${analytics.overallMasteryScore}%</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'errorDensity'))}: ${analytics.overallErrorDensity} ${escapeHtml(t(ui.lang, 'perPage'))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'estJuzCompletion'))}</div><div class="kpi-value" style="font-size: 16px;">${escapeHtml(estLabel)}</div><div class="kpi-sub">${analytics.weeklyPace} ${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</div></div>
-        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'streakLabel'))}</div><div class="kpi-value">${analytics.streak}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'avgAttendance'))}: ${analytics.attendanceRate}%</div></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header"><h2 class="card-title">${escapeHtml(t(ui.lang, 'juzMapTitle'))}</h2></div>
         <div class="juz-legend">
           <span class="legend-item"><span class="legend-swatch" style="background: var(--primary);"></span>${escapeHtml(t(ui.lang, 'juzStatus.mastered'))}</span>
           <span class="legend-item"><span class="legend-swatch" style="background: var(--gold);"></span>${escapeHtml(t(ui.lang, 'juzStatus.in_progress'))}</span>
@@ -3417,40 +3519,56 @@ function renderStudentView() {
 
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">🏅 ${escapeHtml(t(ui.lang, 'examsTitle'))}</h2>
-          <span class="muted">${studentExams.length}</span>
+          <h2 class="card-title">${escapeHtml(t(ui.lang, 'savedMistakePagesTitle'))}</h2>
+          <span class="badge ${savedMistakePages.length === 0 ? 'badge-excellent' : 'badge-needsReview'}">${totalSavedErrs}</span>
         </div>
-        <div class="stack-sm">
-          ${
-            studentExams.length === 0
-              ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noExams'))}</p>`
-              : studentExams
-                  .map(
-                    (ex) => `
-                  <div style="border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-subtle);">
-                    <div class="row-wrap" style="justify-content: space-between;">
-                      <strong>${escapeHtml(ex.title)}</strong>
-                      <span class="badge ${ex.passed ? 'badge-excellent' : 'badge-needsReview'}">${ex.score}/${ex.maxScore} · ${escapeHtml(t(ui.lang, ex.passed ? 'examPassed' : 'examNeedsReview'))}</span>
-                    </div>
-                    <div class="muted">${escapeHtml(t(ui.lang, `examTypes.${ex.type || 'juz_exam'}`))} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${ex.juz} · ${escapeHtml(formatDate(ex.date, ui.lang))}</div>
-                    ${ex.notes ? `<div style="margin-top:4px; font-size:12px;">📝 ${escapeHtml(ex.notes)}</div>` : ''}
-                  </div>
-                `
-                  )
-                  .join('')
-          }
-        </div>
+        ${
+          savedMistakePages.length === 0
+            ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noSavedMistakePages'))}</p>`
+            : `<div class="stack-sm">
+                 ${savedMistakePages
+                   .map(
+                     (g) => `
+                   <div class="card-flat">
+                     <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+                       <strong>${escapeHtml(t(ui.lang, 'mushafPageLabel'))} ${g.page} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${pageToJuz(g.page)} (${g.count})</strong>
+                       <button type="button" class="btn btn-primary btn-sm" data-mushaf-nav="${g.page}" data-nav-surface="student">${escapeHtml(t(ui.lang, 'loadMistakesIntoMushafBtn'))}</button>
+                     </div>
+                     <div class="row-wrap" style="gap:6px;">
+                       ${g.mistakes
+                         .map(
+                           (err) => `<span class="badge badge-needsReview" style="gap:6px;">
+                             ${escapeHtml(getSurahName(err.surahNum))} : ${err.ayahNum} — ${escapeHtml(t(ui.lang, `mistakes.${err.type}`))} (${err.count || 1}x)
+                             ${canClearMistakes ? `<button type="button" class="btn btn-sm" style="padding:1px 6px; font-size:11px;" data-clear-student-mistake="${student.id}" data-page="${g.page}" data-ayah-key="${err.key}">${escapeHtml(t(ui.lang, 'clearMistakeBtn'))}</button>` : ''}
+                           </span>`
+                         )
+                         .join('')}
+                     </div>
+                   </div>
+                 `
+                   )
+                   .join('')}
+               </div>`
+        }
+      </div>`
+            : `
+      <!-- TAB 3: DETAILED STATS, PAST RECITATIONS, EXAMS & BADGES (ON DEMAND) -->
+      <div class="kpi-grid" style="margin-bottom:0;">
+        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'completedJuzLabel'))}</div><div class="kpi-value" style="color: var(--primary);">${analytics.completedJuzCount} / 30</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'juzLabel'))} ${analytics.activeJuz.num}: ${analytics.activeJuz.percent}%</div></div>
+        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'estJuzCompletion'))}</div><div class="kpi-value" style="font-size: 15px;">${escapeHtml(estLabel)}</div><div class="kpi-sub">${analytics.weeklyPace} ${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</div></div>
+        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'streakLabel'))}</div><div class="kpi-value">${analytics.streak}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'avgAttendance'))}: ${analytics.attendanceRate}%</div></div>
+        <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'errorDensity'))}</div><div class="kpi-value">${analytics.overallErrorDensity}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'perPage'))}</div></div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">${escapeHtml(t(ui.lang, 'recentLogs'))}</h2>
+          <h2 class="card-title">📋 ${escapeHtml(t(ui.lang, 'recentLogs'))}</h2>
           <span class="muted">${analytics.sessions.length} ${escapeHtml(t(ui.lang, 'sessionsLogged'))}</span>
         </div>
         <div class="stack-sm">
           ${
             analytics.sessions.length === 0
-              ? `<p class="muted">${escapeHtml(t(ui.lang, 'noLogs'))}</p>`
+              ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noLogs'))}</p>`
               : analytics.sessions
                   .slice(0, 10)
                   .map((s) => {
@@ -3458,13 +3576,13 @@ function renderStudentView() {
                     const band = getMasteryBand(m.masteryScore);
                     const errCount = (s.ayahErrors?.length) || Object.keys(s.markedAyahs || {}).length;
                     return `
-                      <div style="border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; background: var(--surface-subtle);">
-                        <div class="row-wrap" style="justify-content: space-between; margin-bottom: 4px;">
+                      <div class="card-flat">
+                        <div class="row-between" style="margin-bottom: 4px; flex-wrap:wrap; gap:6px;">
                           <strong>${escapeHtml(getSurahName(s.surahNum))} (${s.pagesRecited} ${escapeHtml(t(ui.lang, 'pagesUnit'))})</strong>
                           <span class="badge badge-${band}">${m.masteryScore}%</span>
                         </div>
-                        <div class="muted">${escapeHtml(formatDate(s.date, ui.lang))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${m.juz} · ${escapeHtml(t(ui.lang, 'errorDensity'))}: <strong>${m.errorDensity}</strong>${errCount > 0 ? ` · ⚠ ${errCount}` : ''}</div>
-                        ${s.notes ? `<div style="margin-top: 5px; font-size: 12.5px; padding: 5px 8px; border-radius: 7px; background: var(--surface); border-inline-start: 3px solid var(--primary);">📝 ${escapeHtml(s.notes)}</div>` : ''}
+                        <div class="muted">${escapeHtml(formatDate(s.date, ui.lang))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''}${errCount > 0 ? ` · ⚠ ${errCount}` : ''}</div>
+                        ${s.notes ? `<div style="margin-top: 5px; font-size: 12.5px;">📝 ${escapeHtml(s.notes)}</div>` : ''}
                         <div style="margin-top: 6px; display:flex; justify-content:flex-end;">
                           <button type="button" class="btn btn-sm" data-open-session-mushaf="${s.id}">${escapeHtml(t(ui.lang, 'viewSessionMushafBtn'))}</button>
                         </div>
@@ -3477,7 +3595,33 @@ function renderStudentView() {
       </div>
 
       <div class="card">
-        <div class="card-header"><h2 class="card-title">${escapeHtml(t(ui.lang, 'badgesTitle'))}</h2><span class="muted">${analytics.unlockedBadgesCount} / ${analytics.badges.length}</span></div>
+        <div class="card-header">
+          <h2 class="card-title">🏅 ${escapeHtml(t(ui.lang, 'examsTitle'))}</h2>
+          <span class="muted">${studentExams.length}</span>
+        </div>
+        <div class="stack-sm">
+          ${
+            studentExams.length === 0
+              ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noExams'))}</p>`
+              : studentExams
+                  .map(
+                    (ex) => `
+                  <div class="card-flat">
+                    <div class="row-between" style="flex-wrap:wrap;">
+                      <strong>${escapeHtml(ex.title)}</strong>
+                      <span class="badge ${ex.passed ? 'badge-excellent' : 'badge-needsReview'}">${ex.score}/${ex.maxScore}</span>
+                    </div>
+                    <div class="muted">${escapeHtml(t(ui.lang, 'juzLabel'))} ${ex.juz} · ${escapeHtml(formatDate(ex.date, ui.lang))}</div>
+                  </div>
+                `
+                  )
+                  .join('')
+          }
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h2 class="card-title">🏆 ${escapeHtml(t(ui.lang, 'badgesTitle'))}</h2><span class="muted">${analytics.unlockedBadgesCount} / ${analytics.badges.length}</span></div>
         <div class="badges-grid">
           ${analytics.badges
             .map(
@@ -3494,7 +3638,8 @@ function renderStudentView() {
             )
             .join('')}
         </div>
-      </div>
+      </div>`
+      }
     </section>
   `;
 }
@@ -3506,6 +3651,7 @@ function renderParentCardMarkup(snapshot, isStandaloneReadOnly) {
   const teacherName = ui.lang === 'ar' ? s.tAr : s.tEn;
   const band = getMasteryBand(m.ms);
   const estLabel = m.cs === 'completed' ? t(ui.lang, 'juzCompletedLabel') : m.est ? `${formatDate(m.est, ui.lang)} (${t(ui.lang, 'daysRemaining', { days: m.edr })})` : t(ui.lang, 'insufficientData');
+  const recList = snapshot.rec || [];
 
   return `
     <article class="parent-card-frame">
@@ -3533,9 +3679,9 @@ function renderParentCardMarkup(snapshot, isStandaloneReadOnly) {
       <div class="parent-card-body stack-md">
         <div class="kpi-grid" style="margin-bottom: 0;">
           <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'masteryScore'))}</div><div class="kpi-value" style="color: var(--primary);">${m.ms}%</div><div class="kpi-sub"><span class="badge badge-${band}">${escapeHtml(t(ui.lang, `statusBands.${band}`))}</span></div></div>
-          <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'errorDensity'))}</div><div class="kpi-value">${m.ed}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'perPage'))}</div></div>
-          <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'weeklyPace'))}</div><div class="kpi-value">${m.wp}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</div></div>
           <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'estJuzCompletion'))}</div><div class="kpi-value" style="font-size: 15px;">${escapeHtml(estLabel)}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'juzLabel'))} ${s.cj} (${s.cp}/${s.ct} ${escapeHtml(t(ui.lang, 'pagesUnit'))})</div></div>
+          <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'weeklyPace'))}</div><div class="kpi-value">${m.wp}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</div></div>
+          <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'avgAttendance'))}</div><div class="kpi-value">${m.ar}%</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'errorDensity'))}: ${m.ed}</div></div>
         </div>
         <div style="background: var(--gold-soft); border: 1px solid var(--border-strong); border-radius: 12px; padding: 13px 15px;">
           <strong style="font-size: 13px; color: var(--gold);">${escapeHtml(t(ui.lang, 'parentGuidanceTitle'))}</strong>
@@ -3544,17 +3690,26 @@ function renderParentCardMarkup(snapshot, isStandaloneReadOnly) {
         <div>
           <div class="row-wrap" style="justify-content: space-between; margin-bottom: 8px;">
             <strong style="font-size: 14px;">${escapeHtml(t(ui.lang, 'juzOverviewParent'))}</strong>
-            <span class="muted">${m.cjc}/30 ${escapeHtml(t(ui.lang, 'completedJuzLabel'))} · ${m.pts.toLocaleString()} ${escapeHtml(t(ui.lang, 'pointsLabel'))} · ${escapeHtml(t(ui.lang, 'avgAttendance'))}: ${m.ar}%</span>
+            <span class="muted">${m.cjc}/30 ${escapeHtml(t(ui.lang, 'completedJuzLabel'))} · ${m.pts.toLocaleString()} ${escapeHtml(t(ui.lang, 'pointsLabel'))}</span>
           </div>
           <div class="mini-juz-strip">${snapshot.jm.split('').map((code, idx) => `<div class="mini-juz-cell ${code}" title="${escapeHtml(t(ui.lang, 'juzLabel'))} ${idx + 1} — ${escapeHtml(ui.lang === 'ar' ? JUZ_LIST[idx].ar : JUZ_LIST[idx].en)}">${idx + 1}</div>`).join('')}</div>
         </div>
         ${snapshot.bd && snapshot.bd.length > 0 ? `<div><strong style="font-size: 14px; display: block; margin-bottom: 8px;">${escapeHtml(t(ui.lang, 'badgesTitle'))}</strong><div class="row-wrap">${snapshot.bd.map((id) => `<span class="badge" style="background: var(--gold-soft); color: var(--gold); border: 1px solid var(--border-strong);">${ICONS.award} ${escapeHtml(t(ui.lang, `badges.${id}.name`))}</span>`).join('')}</div></div>` : ''}
-        <div>
-          <strong style="font-size: 14px; display: block; margin-bottom: 8px;">${escapeHtml(t(ui.lang, 'recentRecitationsParent'))}</strong>
-          <div class="stack-sm">
-            ${(snapshot.rec || []).map((r) => `<div style="border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-subtle);"><div class="row-wrap" style="justify-content: space-between;"><strong>${escapeHtml(getSurahName(r.su))} (${r.p} ${escapeHtml(t(ui.lang, 'pagesUnit'))})</strong><span class="badge badge-${getMasteryBand(r.ms)}">${r.ms}%</span></div><div class="muted" style="margin-top: 2px;">${escapeHtml(formatDate(r.d, ui.lang))} · ${escapeHtml(t(ui.lang, `types.${r.ty}`))} · ${escapeHtml(t(ui.lang, 'errorDensity'))}: ${r.ed}</div>${r.nt ? `<div style="margin-top: 4px; font-size: 12.5px;">“${escapeHtml(r.nt)}”</div>` : ''}</div>`).join('')}
-          </div>
-        </div>
+        ${
+          recList.length > 0
+            ? `<div>
+                 <button type="button" class="btn btn-sm no-print" id="toggle-parent-history-btn">
+                   ${escapeHtml(ui.parentShowRecitations ? t(ui.lang, 'hideParentHistoryBtn') : t(ui.lang, 'showParentHistoryBtn'))} (${recList.length})
+                 </button>
+                 <div class="${ui.parentShowRecitations ? '' : 'print-only-block'}" style="margin-top: 10px;">
+                   <strong style="font-size: 14px; display: block; margin-bottom: 8px;">${escapeHtml(t(ui.lang, 'recentRecitationsParent'))}</strong>
+                   <div class="stack-sm">
+                     ${recList.map((r) => `<div class="card-flat"><div class="row-between"><strong>${escapeHtml(getSurahName(r.su))} (${r.p} ${escapeHtml(t(ui.lang, 'pagesUnit'))})</strong><span class="badge badge-${getMasteryBand(r.ms)}">${r.ms}%</span></div><div class="muted" style="margin-top: 2px;">${escapeHtml(formatDate(r.d, ui.lang))} · ${escapeHtml(t(ui.lang, `types.${r.ty}`))} · ${escapeHtml(t(ui.lang, 'errorDensity'))}: ${r.ed}</div>${r.nt ? `<div style="margin-top: 4px; font-size: 12.5px;">“${escapeHtml(r.nt)}”</div>` : ''}</div>`).join('')}
+                   </div>
+                 </div>
+               </div>`
+            : ''
+        }
       </div>
     </article>
   `;
@@ -4578,6 +4733,7 @@ function renderModals() {
     const circle = getCircle(st.circleId);
     const analytics = calcStudentAnalytics(st, state.sessions, state.attendance);
     const savedPages = getStudentMistakePages(st);
+    const totalSavedErrs = savedPages.reduce((s, g) => s + g.count, 0);
     const stSessions = (state.sessions || [])
       .filter((s) => s.studentId === st.id)
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -4589,6 +4745,8 @@ function renderModals() {
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
       .slice(0, 14);
     const canEdit = canEditStudentProgress(state, ui.authUser, st.id);
+    const isSup = ui.authUser?.role === 'supervisor';
+    const rTab = ui.studentRecordTab || 'overview';
     const estLabel =
       analytics.completionStatus === 'completed'
         ? t(ui.lang, 'juzCompletedLabel')
@@ -4598,87 +4756,102 @@ function renderModals() {
 
     return `
       <div class="modal-backdrop" id="modal-backdrop">
-        <div class="modal-card" role="dialog" aria-modal="true" style="max-width: 760px;">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">📋 ${escapeHtml(t(ui.lang, 'studentPastRecordModalTitle'))} — ${escapeHtml(getStudentName(st))}</h3>
-              <div class="row-wrap" style="margin-top:4px; gap:6px;">
-                <span class="muted">${escapeHtml(getCircleName(circle))}</span>
-                ${stageBadge(st.stage)}
-                <span class="badge badge-${analytics.masteryBand}">${analytics.overallMasteryScore}%</span>
-                ${st.lastRecitationPage > 0 ? `<span class="badge badge-good">📖 ${escapeHtml(t(ui.lang, 'lastSavedPageLabel'))}: ${st.lastRecitationPage}</span>` : ''}
+        <div class="modal-card" role="dialog" aria-modal="true" style="max-width: 720px;">
+          <div class="modal-handle"></div>
+          <div class="modal-sticky-head">
+            <div class="row-between" style="gap:8px; align-items:flex-start;">
+              <div style="min-width:0;">
+                <h3 class="card-title" style="font-size:16px;">${escapeHtml(getStudentName(st))}</h3>
+                <div class="row-wrap" style="margin-top:4px; gap:5px;">
+                  <span class="muted" style="font-size:12px;">${escapeHtml(getCircleName(circle))}</span>
+                  ${stageBadge(st.stage)}
+                  <span class="badge badge-${analytics.masteryBand}">${analytics.overallMasteryScore}%</span>
+                  ${st.lastRecitationPage > 0 ? `<span class="badge badge-good">📖 ص ${st.lastRecitationPage}</span>` : ''}
+                </div>
               </div>
+              <button type="button" class="btn btn-sm" id="close-modal-btn">✕</button>
             </div>
-            <button type="button" class="btn btn-sm" id="close-modal-btn">${escapeHtml(t(ui.lang, 'close'))}</button>
+
+            <!-- Compact Quick Actions Strip -->
+            <div class="app-pill-strip" style="margin-top: 10px;">
+              ${canEdit ? `<button type="button" class="btn btn-primary btn-sm" data-followup-student="${st.id}">📝 ${escapeHtml(t(ui.lang, 'followUpBtn'))}</button>` : ''}
+              <button type="button" class="btn btn-gold btn-sm" data-send-report-student="${st.id}">${escapeHtml(t(ui.lang, 'sendReportBtn'))}</button>
+              <button type="button" class="btn btn-sm" data-goto-student="${st.id}">${escapeHtml(t(ui.lang, 'viewMap'))}</button>
+              <button type="button" class="btn btn-sm" data-goto-parent="${st.id}">${escapeHtml(t(ui.lang, 'openParentCard'))}</button>
+              ${
+                canEdit && !isSup
+                  ? `<select class="select" style="width:auto; padding:4px 8px; font-size:12px; min-height:36px;" title="${escapeHtml(t(ui.lang, 'moveSubgroupLabel'))}" data-move-subgroup-student="${st.id}">
+                       ${STAGES.map((opt) => `<option value="${opt.id}" ${(st.stage || 'primary') === opt.id ? 'selected' : ''}>${escapeHtml(stageText(opt.id))}</option>`).join('')}
+                     </select>`
+                  : ''
+              }
+              ${
+                isSup
+                  ? `<button type="button" class="btn btn-sm" data-move-circle-student="${st.id}">⇄ ${escapeHtml(t(ui.lang, 'moveCircleBtn'))}</button>
+                     <button type="button" class="btn btn-sm" data-edit-student="${st.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
+                     <button type="button" class="btn-danger-ghost" data-del-student="${st.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>`
+                  : ''
+              }
+            </div>
+
+            <!-- 4-Tab Record Switcher -->
+            <div class="app-seg-tabs" style="margin-top: 10px;">
+              <button type="button" class="app-seg-tab ${rTab === 'overview' ? 'active' : ''}" data-record-tab="overview">📊 ${escapeHtml(t(ui.lang, 'recordTabOverview'))}</button>
+              <button type="button" class="app-seg-tab ${rTab === 'sessions' ? 'active' : ''}" data-record-tab="sessions">📖 ${escapeHtml(t(ui.lang, 'recordTabSessions'))} (${stSessions.length})</button>
+              <button type="button" class="app-seg-tab ${rTab === 'mistakes' ? 'active' : ''}" data-record-tab="mistakes">⚠️ ${escapeHtml(t(ui.lang, 'recordTabMistakes'))} (${totalSavedErrs})</button>
+              <button type="button" class="app-seg-tab ${rTab === 'exams' ? 'active' : ''}" data-record-tab="exams">🏅 ${escapeHtml(t(ui.lang, 'recordTabExams'))} (${stExams.length})</button>
+            </div>
           </div>
 
           <div class="stack-md">
-            <!-- Summary KPIs -->
-            <div class="kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));">
-              <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'masteryScore'))}</div><div class="kpi-value" style="font-size:20px; color:var(--primary);">${analytics.overallMasteryScore}%</div></div>
-              <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'colActiveJuz'))}</div><div class="kpi-value" style="font-size:20px;">${escapeHtml(t(ui.lang, 'juzLabel'))} ${analytics.activeJuz.num}</div><div class="kpi-sub">${analytics.activeJuz.percent}%</div></div>
-              <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'weeklyPace'))}</div><div class="kpi-value" style="font-size:20px;">${analytics.weeklyPace}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</div></div>
-              <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'colAttendance'))}</div><div class="kpi-value" style="font-size:20px;">${analytics.attendanceRate}%</div><div class="kpi-sub">${escapeHtml(estLabel)}</div></div>
-            </div>
-
-            <!-- Account & Contact Details -->
-            <div class="card-flat" style="font-size: 12.5px;">
-              <div class="row-between" style="flex-wrap:wrap; gap:8px;">
-                <div dir="ltr" style="font-family:monospace;">
-                  🔑 ${escapeHtml(st.username || '—')} / ${escapeHtml(st.password || '—')}
-                  ${st.parentWhatsapp || st.whatsapp ? ` · 💬 ${escapeHtml(st.parentWhatsapp || st.whatsapp)}` : ''}
-                  ${st.parentEmail || st.email ? ` · ✉ ${escapeHtml(st.parentEmail || st.email)}` : ''}
-                </div>
-                <div class="row-wrap" style="gap:6px;">
-                  <button type="button" class="btn btn-gold btn-sm" data-send-report-student="${st.id}">${escapeHtml(t(ui.lang, 'sendReportBtn'))}</button>
-                  <button type="button" class="btn btn-sm" data-goto-student="${st.id}">${escapeHtml(t(ui.lang, 'viewMap'))}</button>
-                  <button type="button" class="btn btn-sm" data-goto-parent="${st.id}">${escapeHtml(t(ui.lang, 'openParentCard'))}</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Saved Mushaf Mistake Pages -->
             ${
-              savedPages.length > 0
-                ? `<div class="card-flat">
-                     <strong style="font-size:13px; display:block; margin-bottom:6px;">${escapeHtml(t(ui.lang, 'savedMistakePagesTitle'))} (${savedPages.reduce((s, g) => s + g.count, 0)})</strong>
-                     <div class="stack-sm">
-                       ${savedPages
-                         .map(
-                           (g) => `
-                         <div class="row-wrap" style="gap:6px; align-items:center;">
-                           <span class="badge badge-good">${escapeHtml(t(ui.lang, 'mushafPageLabel'))} ${g.page}</span>
-                           ${g.mistakes
-                             .map(
-                               (err) => `<span class="badge badge-needsReview" style="gap:5px;">
-                                 ${escapeHtml(getSurahName(err.surahNum))} : ${err.ayahNum} (${escapeHtml(t(ui.lang, `mistakes.${err.type}`))})
-                                 ${canEdit ? `<button type="button" class="btn btn-sm" style="padding:1px 6px; font-size:11px;" data-clear-student-mistake="${st.id}" data-page="${g.page}" data-ayah-key="${err.key}">${escapeHtml(t(ui.lang, 'clearMistakeBtn'))}</button>` : ''}
-                               </span>`
-                             )
-                             .join('')}
-                         </div>
-                       `
-                         )
-                         .join('')}
-                     </div>
-                   </div>`
-                : ''
-            }
+              rTab === 'overview'
+                ? `
+              <div class="kpi-grid" style="grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom:0;">
+                <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'masteryScore'))}</div><div class="kpi-value" style="font-size:20px; color:var(--primary);">${analytics.overallMasteryScore}%</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'errorDensity'))}: ${analytics.overallErrorDensity}</div></div>
+                <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'colActiveJuz'))}</div><div class="kpi-value" style="font-size:20px;">${escapeHtml(t(ui.lang, 'juzLabel'))} ${analytics.activeJuz.num}</div><div class="kpi-sub">${analytics.activeJuz.percent}%</div></div>
+                <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'weeklyPace'))}</div><div class="kpi-value" style="font-size:20px;">${analytics.weeklyPace}</div><div class="kpi-sub">${escapeHtml(t(ui.lang, 'pagesPerWeek'))}</div></div>
+                <div class="kpi-card"><div class="kpi-label">${escapeHtml(t(ui.lang, 'colAttendance'))}</div><div class="kpi-value" style="font-size:20px;">${analytics.attendanceRate}%</div><div class="kpi-sub">${escapeHtml(estLabel)}</div></div>
+              </div>
 
-            <!-- Past Recitation Sessions -->
-            <div class="card-flat">
-              <strong style="font-size:13px; display:block; margin-bottom:8px;">📖 ${escapeHtml(t(ui.lang, 'recentLogs'))} (${stSessions.length})</strong>
+              <div class="card-flat">
+                <strong style="font-size:13px; display:block; margin-bottom:6px;">📅 ${escapeHtml(t(ui.lang, 'pastAttendanceTitle'))} (${stAtt.length})</strong>
+                ${
+                  stAtt.length === 0
+                    ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noAttendanceYet'))}</p>`
+                    : `<div class="row-wrap" style="gap:6px;">
+                         ${stAtt.map((a) => `<span class="att-btn att-${a.status}" style="font-size:11.5px;">${escapeHtml(formatDate(a.date, ui.lang))}: ${escapeHtml(t(ui.lang, `attendanceStatus.${a.status}`))}</span>`).join('')}
+                       </div>`
+                }
+              </div>
+
+              <div>
+                <button type="button" class="btn btn-sm" id="toggle-record-login-btn">
+                  ${escapeHtml(ui.studentRecordShowLogin ? t(ui.lang, 'hideLoginInfoBtn') : t(ui.lang, 'showLoginInfoBtn'))}
+                </button>
+                ${
+                  ui.studentRecordShowLogin
+                    ? `<div class="card-flat" style="margin-top:8px; font-family:monospace; font-size:12px;" dir="ltr">
+                         🔑 ${escapeHtml(st.username || '—')} / ${escapeHtml(st.password || '—')}
+                         ${st.parentWhatsapp || st.whatsapp ? `<br/>💬 ${escapeHtml(st.parentWhatsapp || st.whatsapp)}` : ''}
+                         ${st.parentEmail || st.email ? `<br/>✉ ${escapeHtml(st.parentEmail || st.email)}` : ''}
+                       </div>`
+                    : ''
+                }
+              </div>`
+                : rTab === 'sessions'
+                  ? `
               ${
                 stSessions.length === 0
                   ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noLogs'))}</p>`
-                  : `<div class="stack-sm" style="max-height:240px; overflow-y:auto;">
+                  : `<div class="stack-sm">
                        ${stSessions
                          .map((s) => {
                            const mInfo = calcSessionMetrics(s);
                            const band = getMasteryBand(mInfo.masteryScore);
                            const errCount = s.ayahErrors?.length || Object.keys(s.markedAyahs || {}).length;
                            return `
-                             <div style="border:1px solid var(--border); border-radius:8px; padding:8px 10px; background:var(--surface);">
+                             <div class="card-flat">
                                <div class="row-between" style="flex-wrap:wrap; gap:6px;">
                                  <strong>${escapeHtml(getSurahName(s.surahNum))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''}</strong>
                                  <div class="row-wrap" style="gap:5px;">
@@ -4695,12 +4868,38 @@ function renderModals() {
                          })
                          .join('')}
                      </div>`
-              }
-            </div>
-
-            <!-- Past Exams -->
-            <div class="card-flat">
-              <strong style="font-size:13px; display:block; margin-bottom:6px;">🏅 ${escapeHtml(t(ui.lang, 'examsTitle'))} (${stExams.length})</strong>
+              }`
+                  : rTab === 'mistakes'
+                    ? `
+              ${
+                savedPages.length === 0
+                  ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noSavedMistakePages'))}</p>`
+                  : `<div class="stack-sm">
+                       ${savedPages
+                         .map(
+                           (g) => `
+                         <div class="card-flat">
+                           <div class="row-between" style="margin-bottom:6px;">
+                             <strong>${escapeHtml(t(ui.lang, 'mushafPageLabel'))} ${g.page} · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${pageToJuz(g.page)}</strong>
+                             <span class="badge badge-needsReview">${g.count}</span>
+                           </div>
+                           <div class="row-wrap" style="gap:6px;">
+                             ${g.mistakes
+                               .map(
+                                 (err) => `<span class="badge badge-needsReview" style="gap:5px;">
+                                   ${escapeHtml(getSurahName(err.surahNum))} : ${err.ayahNum} (${escapeHtml(t(ui.lang, `mistakes.${err.type}`))})
+                                   ${canEdit ? `<button type="button" class="btn btn-sm" style="padding:1px 6px; font-size:11px;" data-clear-student-mistake="${st.id}" data-page="${g.page}" data-ayah-key="${err.key}">${escapeHtml(t(ui.lang, 'clearMistakeBtn'))}</button>` : ''}
+                                 </span>`
+                               )
+                               .join('')}
+                           </div>
+                         </div>
+                       `
+                         )
+                         .join('')}
+                     </div>`
+              }`
+                    : `
               ${
                 stExams.length === 0
                   ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noExams'))}</p>`
@@ -4708,10 +4907,10 @@ function renderModals() {
                        ${stExams
                          .map(
                            (ex) => `
-                         <div class="row-between" style="flex-wrap:wrap; gap:6px; border:1px solid var(--border); border-radius:8px; padding:7px 10px; background:var(--surface);">
+                         <div class="card-flat row-between" style="flex-wrap:wrap; gap:6px;">
                            <div>
                              <strong>${escapeHtml(ex.title)}</strong>
-                             <span class="muted" style="font-size:11.5px;"> · ${escapeHtml(t(ui.lang, 'juzLabel'))} ${ex.juz} · ${escapeHtml(formatDate(ex.date, ui.lang))}</span>
+                             <div class="muted" style="font-size:11.5px;">${escapeHtml(t(ui.lang, 'juzLabel'))} ${ex.juz} · ${escapeHtml(formatDate(ex.date, ui.lang))}</div>
                            </div>
                            <span class="badge ${ex.passed ? 'badge-excellent' : 'badge-needsReview'}">${ex.score}/${ex.maxScore}</span>
                          </div>
@@ -4719,20 +4918,8 @@ function renderModals() {
                          )
                          .join('')}
                      </div>`
-              }
-            </div>
-
-            <!-- Attendance History -->
-            <div class="card-flat">
-              <strong style="font-size:13px; display:block; margin-bottom:6px;">📅 ${escapeHtml(t(ui.lang, 'pastAttendanceTitle'))} (${stAtt.length})</strong>
-              ${
-                stAtt.length === 0
-                  ? `<p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'noAttendanceYet'))}</p>`
-                  : `<div class="row-wrap" style="gap:6px;">
-                       ${stAtt.map((a) => `<span class="att-btn att-${a.status}" style="font-size:11.5px;">${escapeHtml(formatDate(a.date, ui.lang))}: ${escapeHtml(t(ui.lang, `attendanceStatus.${a.status}`))}</span>`).join('')}
-                     </div>`
-              }
-            </div>
+              }`
+            }
           </div>
         </div>
       </div>
@@ -5075,6 +5262,7 @@ function bindEvents() {
           ui.modal.page = p;
         } else if (surface === 'student' || (ui.role === 'student' && !surface)) {
           ui.studentMushafPage = p;
+          ui.studentSubTab = 'mushaf';
           ui.studentAudioSurah = getSurahForPage(p);
         } else if (surface === 'logger' || (ui.role === 'teacher' && ui.showLoggerMushaf && !surface)) {
           ui.logger.startPage = p;
@@ -5550,7 +5738,9 @@ function bindEvents() {
         showToast(t(ui.lang, 'differentCircleBlockedToast'));
         return;
       }
+      ui.modal = null;
       ui.role = 'teacher';
+      ui.teacherSubTab = 'logger';
       if (ui.authUser?.role === 'supervisor') {
         ui.teacherCircleFilter = st.circleId;
       } else if (ui.authUser?.role === 'teacher' && ui.teacherCircleFilter !== 'all') {
@@ -5559,7 +5749,7 @@ function bindEvents() {
       ui.teacherStageFilter = 'all';
       selectStudentForLogger(st.id, true);
       render();
-      document.getElementById('recitation-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   });
 
@@ -5844,15 +6034,17 @@ function bindEvents() {
   document.querySelectorAll('[data-purge-archive]').forEach((btn) => btn.addEventListener('click', () => { const arch = (state.archivedStudents || []).find((a) => a.archiveId === btn.dataset.purgeArchive); if (arch) { ui.modal = { type: 'confirmDelete', entity: 'purgeArchive', id: arch.archiveId, name: ui.lang === 'ar' ? arch.student.nameAr : arch.student.nameEn }; render(); } }));
 
   document.querySelectorAll('[data-goto-student]').forEach((btn) => btn.addEventListener('click', () => {
+    ui.modal = null;
     ui.selectedStudentId = btn.dataset.gotoStudent;
     ui.studentMushafPage = 0;
     ui.studentAudioSurah = null;
     ui.syncedAyahPlayMode = false;
     ui.activePlayingAyah = null;
+    ui.studentSubTab = 'map';
     ui.role = 'student';
     render();
   }));
-  document.querySelectorAll('[data-goto-parent]').forEach((btn) => btn.addEventListener('click', () => { ui.parentStudentId = btn.dataset.gotoParent; ui.role = 'parent'; render(); }));
+  document.querySelectorAll('[data-goto-parent]').forEach((btn) => btn.addEventListener('click', () => { ui.modal = null; ui.parentStudentId = btn.dataset.gotoParent; ui.role = 'parent'; render(); }));
 
   // Student & Parent
   document.getElementById('student-view-select')?.addEventListener('change', (e) => {
@@ -6677,9 +6869,96 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       const sid = btn.dataset.openStudentRecord;
       if (!sid) return;
+      ui.studentRecordTab = 'overview';
+      ui.studentRecordShowLogin = false;
       ui.modal = { type: 'studentRecord', studentId: sid };
       render();
     });
+  });
+
+  document.querySelectorAll('[data-record-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.studentRecordTab = btn.dataset.recordTab || 'overview';
+      render();
+    });
+  });
+
+  document.getElementById('toggle-record-login-btn')?.addEventListener('click', () => {
+    ui.studentRecordShowLogin = !ui.studentRecordShowLogin;
+    render();
+  });
+
+  document.querySelectorAll('[data-teacher-subtab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.teacherSubTab = btn.dataset.teacherSubtab || 'students';
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+
+  document.getElementById('teacher-search-input')?.addEventListener('input', (e) => {
+    const pos = e.target.selectionStart;
+    ui.teacherSearch = e.target.value;
+    render();
+    const el = document.getElementById('teacher-search-input');
+    if (el) {
+      el.focus();
+      try { el.setSelectionRange(pos, pos); } catch {}
+    }
+  });
+
+  document.getElementById('toggle-subgroup-teachers-btn')?.addEventListener('click', () => {
+    ui.teacherShowSubgroupTeachers = !ui.teacherShowSubgroupTeachers;
+    render();
+  });
+
+  document.getElementById('toggle-logger-extras-btn')?.addEventListener('click', () => {
+    ui.teacherShowLoggerExtras = !ui.teacherShowLoggerExtras;
+    render();
+  });
+
+  document.querySelectorAll('[data-sup-subtab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.supervisorSubTab = btn.dataset.supSubtab || 'students';
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+
+  document.getElementById('sup-toggle-full-details-btn')?.addEventListener('click', () => {
+    ui.supervisorShowFullDetails = !ui.supervisorShowFullDetails;
+    render();
+  });
+
+  document.getElementById('sup-toggle-creds-btn')?.addEventListener('click', () => {
+    ui.supervisorShowCredentials = !ui.supervisorShowCredentials;
+    render();
+  });
+
+  document.querySelectorAll('[data-student-subtab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.studentSubTab = btn.dataset.studentSubtab || 'mushaf';
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+
+  document.querySelectorAll('[data-admin-subtab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.adminSubTab = btn.dataset.adminSubtab || 'users';
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+
+  document.getElementById('admin-toggle-user-details-btn')?.addEventListener('click', () => {
+    ui.adminShowUserDetails = !ui.adminShowUserDetails;
+    render();
+  });
+
+  document.getElementById('toggle-parent-history-btn')?.addEventListener('click', () => {
+    ui.parentShowRecitations = !ui.parentShowRecitations;
+    render();
   });
 
   document.querySelectorAll('[data-toggle-teacher-panel]').forEach((btn) => {
