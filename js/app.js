@@ -2291,8 +2291,8 @@ function renderTeacherView() {
             </div>
           </div>
 
-          <!-- Compact On-Demand Logger Tools Strip -->
-          <div class="app-pill-strip" style="margin-top: 10px;">
+          <!-- Compact On-Demand Logger Tools Strip (Wraps cleanly so all buttons stay visible on phones) -->
+          <div class="row-wrap" style="margin-top: 12px; gap: 6px;">
             <button type="button" class="btn btn-sm btn-primary" id="open-voice-coach-logger-btn">${escapeHtml(t(ui.lang, 'reciteOpenCoachInLoggerBtn'))}</button>
             <button type="button" class="btn btn-sm btn-gold" id="toggle-logger-mushaf-btn">${escapeHtml(ui.showLoggerMushaf ? t(ui.lang, 'mushafHideInLogger') : t(ui.lang, 'mushafOpenInLogger'))}</button>
             ${

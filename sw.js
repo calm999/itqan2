@@ -1,8 +1,8 @@
-const CACHE_NAME = 'itqan2-halaqah-v20';
+const CACHE_NAME = 'itqan2-halaqah-v20b';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=20',
+  './styles.css?v=20b',
   './manifest.json',
   './fonts/AmiriQuran-Arabic.woff2',
   './fonts/ScheherazadeNew-Arabic.woff2',
@@ -20,7 +20,7 @@ const ASSETS = [
   './js/recitation-listener.js',
   './js/cloud-sync.js',
   './js/backup.js',
-  './js/app.js?v=20',
+  './js/app.js?v=20b',
 ];
 
 self.addEventListener('install', (event) => {
