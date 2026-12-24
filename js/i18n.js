@@ -378,6 +378,11 @@ export const I18N = {
     backToStudentsBtn: '← قائمة الطلاب',
     moreOptionsTitle: 'أدوات المعلم والتصدير والاستيراد',
     compactModeHint: 'عرض مبسط — اضغط على "السجل" لعرض التفاصيل الكاملة للطالب',
+    startAyah: 'من الآية',
+    endAyah: 'إلى الآية',
+    ayahUnit: 'آية',
+    ayahShort: 'آية',
+    surahAyahRangeHint: 'آيات السورة: 1 – {total} · المحدد للتسميع: {selected} آية',
     // Permanent Database & Automated Daily Email Backup
     dbSavedBadge: '💾 قاعدة البيانات محفوظة',
     dbSavedGithubBadge: '✓ محفوظ · GitHub',
@@ -1025,6 +1030,11 @@ export const I18N = {
     backToStudentsBtn: '← Students List',
     moreOptionsTitle: 'Teacher Tools, Export & Import',
     compactModeHint: 'Simple view — tap "Record" on any student for full details',
+    startAyah: 'From Ayah',
+    endAyah: 'To Ayah',
+    ayahUnit: 'Ayahs',
+    ayahShort: 'Ayah',
+    surahAyahRangeHint: 'Surah Ayahs: 1–{total} · Selected: {selected} Ayahs',
     // Permanent Database & Automated Daily Email Backup
     dbSavedBadge: '💾 Database Saved',
     dbSavedGithubBadge: '✓ Saved · GitHub Sync',

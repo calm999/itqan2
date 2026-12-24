@@ -142,7 +142,7 @@ import {
 } from './recitation-listener.js';
 import { APP_CONFIG } from './app-config.js';
 
-const APP_VERSION = 'V2.20';
+const APP_VERSION = 'V2.21';
 const AUTH_KEY = APP_CONFIG.authKey;
 const IS_LOCAL_HOST = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
 const THEME_LIST = [
@@ -263,6 +263,8 @@ const ui = {
     studentId: '',
     type: 'hifz',
     surahNum: 42,
+    startAyah: 1,
+    endAyah: 53,
     startPage: 488,
     endPage: 489,
     pagesRecited: 2,
@@ -544,6 +546,69 @@ function getSurahForPage(pageNum) {
   return found ? found.num : 1;
 }
 
+function getAyahRangeForSurahPages(surahNum, startPage, endPage) {
+  const s = getSurah(surahNum);
+  const maxAyah = s.ayahCount || 1;
+  if (ui.mushaf && ui.mushaf.pages) {
+    let minA = Infinity;
+    let maxA = 0;
+    const p1 = Math.max(1, Math.min(604, Number(startPage) || s.startPage));
+    const p2 = Math.max(p1, Math.min(604, Number(endPage) || p1));
+    for (let pg = p1; pg <= p2; pg++) {
+      const rows = getPageAyahs(ui.mushaf, pg);
+      for (const [sN, aN] of rows) {
+        if (Number(sN) === s.num) {
+          const num = Number(aN);
+          if (num < minA) minA = num;
+          if (num > maxA) maxA = num;
+        }
+      }
+    }
+    if (minA !== Infinity && maxA > 0) {
+      return { startAyah: Math.max(1, minA), endAyah: Math.min(maxAyah, maxA) };
+    }
+  }
+  return { startAyah: 1, endAyah: maxAyah };
+}
+
+function getPageRangeForSurahAyahs(surahNum, startAyah, endAyah) {
+  const s = getSurah(surahNum);
+  const maxAyah = s.ayahCount || 1;
+  const a1 = Math.max(1, Math.min(maxAyah, Number(startAyah) || 1));
+  const a2 = Math.max(a1, Math.min(maxAyah, Number(endAyah) || a1));
+  if (ui.mushaf && ui.mushaf.pages) {
+    const surahAyahs = getSurahAyahList(ui.mushaf, s.num);
+    if (surahAyahs.length > 0) {
+      const firstObj = surahAyahs.find((x) => x.ayahNum >= a1) || surahAyahs[0];
+      const lastObj = [...surahAyahs].reverse().find((x) => x.ayahNum <= a2) || surahAyahs[surahAyahs.length - 1];
+      const startPage = firstObj ? firstObj.page : s.startPage;
+      const endPage = lastObj ? Math.max(startPage, lastObj.page) : Math.max(startPage, s.endPage);
+      // Estimate pages recited accurately by counting what fraction of each touched page belongs to this ayah range
+      let estPages = 0;
+      for (let pg = startPage; pg <= endPage; pg++) {
+        const pageRows = getPageAyahs(ui.mushaf, pg);
+        if (pageRows.length === 0) continue;
+        const matched = pageRows.filter(([sN, aN]) => Number(sN) === s.num && Number(aN) >= a1 && Number(aN) <= a2).length;
+        estPages += matched / pageRows.length;
+      }
+      const rounded = Math.max(0.25, Math.round(estPages * 4) / 4);
+      return { startPage, endPage, pagesRecited: rounded };
+    }
+  }
+  const totalSurahPages = Math.max(1, s.endPage - s.startPage + 1);
+  const frac = (a2 - a1 + 1) / Math.max(1, maxAyah);
+  const rounded = Math.max(0.25, Math.round(totalSurahPages * frac * 4) / 4);
+  return { startPage: s.startPage, endPage: s.endPage, pagesRecited: rounded };
+}
+
+function formatSessionAyahRange(session) {
+  const a1 = Number(session?.startAyah);
+  const a2 = Number(session?.endAyah);
+  if (!a1 || a1 < 1) return '';
+  const lbl = t(ui.lang, 'ayahShort');
+  return a2 && a2 > a1 ? ` · ${lbl} ${a1}–${a2}` : ` · ${lbl} ${a1}`;
+}
+
 function selectStudentForLogger(studentId, autoSyncSurah = true) {
   const st = state.students.find((s) => s.id === studentId);
   if (!st) return;
@@ -561,24 +626,27 @@ function selectStudentForLogger(studentId, autoSyncSurah = true) {
       ui.logger.startPage = p;
       ui.logger.endPage = p;
       ui.logger.pagesRecited = 1;
-      return;
-    }
-    const latest = state.sessions
-      .filter((s) => s.studentId === st.id)
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
-    if (latest) {
-      ui.logger.surahNum = latest.surahNum;
-      ui.logger.startPage = Math.max(1, Math.min(604, latest.endPage < 604 ? latest.endPage : latest.startPage));
-      ui.logger.endPage = ui.logger.startPage;
-      ui.logger.pagesRecited = 1;
     } else {
-      const juzSurahs = getSurahsInJuz(st.currentJuz || 30);
-      const firstS = juzSurahs[0] || getSurah(1);
-      ui.logger.surahNum = firstS.num;
-      ui.logger.startPage = firstS.startPage;
-      ui.logger.endPage = firstS.startPage;
-      ui.logger.pagesRecited = 1;
+      const latest = state.sessions
+        .filter((s) => s.studentId === st.id)
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0];
+      if (latest) {
+        ui.logger.surahNum = latest.surahNum;
+        ui.logger.startPage = Math.max(1, Math.min(604, latest.endPage < 604 ? latest.endPage : latest.startPage));
+        ui.logger.endPage = ui.logger.startPage;
+        ui.logger.pagesRecited = 1;
+      } else {
+        const juzSurahs = getSurahsInJuz(st.currentJuz || 30);
+        const firstS = juzSurahs[0] || getSurah(1);
+        ui.logger.surahNum = firstS.num;
+        ui.logger.startPage = firstS.startPage;
+        ui.logger.endPage = firstS.startPage;
+        ui.logger.pagesRecited = 1;
+      }
     }
+    const ayahRange = getAyahRangeForSurahPages(ui.logger.surahNum, ui.logger.startPage, ui.logger.endPage);
+    ui.logger.startAyah = ayahRange.startAyah;
+    ui.logger.endAyah = ayahRange.endAyah;
   }
 }
 
@@ -2249,18 +2317,46 @@ function renderTeacherView() {
                 ${SURAHS.map(
                   (s) =>
                     `<option value="${s.num}" ${s.num === Number(log.surahNum) ? 'selected' : ''}>${escapeHtml(
-                      ui.lang === 'ar' ? `${s.num}. سورة ${s.ar} (ص ${s.startPage}–${s.endPage})` : `${s.num}. Surah ${s.en} (p. ${s.startPage}–${s.endPage})`
+                      ui.lang === 'ar'
+                        ? `${s.num}. سورة ${s.ar} (ص ${s.startPage}–${s.endPage} · ج ${s.juz} · ${s.ayahCount} آية)`
+                        : `${s.num}. Surah ${s.en} (p. ${s.startPage}–${s.endPage} · Juz ${s.juz} · ${s.ayahCount} Ayahs)`
                     )}</option>`
                 ).join('')}
               </select>
             </div>
-            <div class="form-field">
-              <label for="log-start-page">${escapeHtml(t(ui.lang, 'startPage'))}</label>
-              <input id="log-start-page" class="input" type="number" min="1" max="604" value="${log.startPage}" />
-            </div>
-            <div class="form-field">
-              <label for="log-end-page">${escapeHtml(t(ui.lang, 'endPage'))}</label>
-              <input id="log-end-page" class="input" type="number" min="1" max="604" value="${log.endPage}" />
+            ${(() => {
+              const activeSurah = getSurah(log.surahNum);
+              const maxAyah = activeSurah.ayahCount || 1;
+              const startA = Math.max(1, Math.min(maxAyah, Number(log.startAyah) || 1));
+              const endA = Math.max(startA, Math.min(maxAyah, Number(log.endAyah) || maxAyah));
+              const selectedCount = endA - startA + 1;
+              return `
+                <div class="form-pair">
+                  <div class="form-field">
+                    <label for="log-start-ayah">${escapeHtml(t(ui.lang, 'startAyah'))}</label>
+                    <input id="log-start-ayah" class="input" type="number" min="1" max="${maxAyah}" value="${startA}" />
+                  </div>
+                  <div class="form-field">
+                    <label for="log-end-ayah">${escapeHtml(t(ui.lang, 'endAyah'))}</label>
+                    <input id="log-end-ayah" class="input" type="number" min="1" max="${maxAyah}" value="${endA}" />
+                  </div>
+                </div>
+                <div class="form-field full" style="margin-top: -6px;">
+                  <span class="muted" id="log-ayah-range-hint" style="font-size: 12px;">${escapeHtml(
+                    t(ui.lang, 'surahAyahRangeHint', { total: maxAyah, selected: selectedCount })
+                  )}</span>
+                </div>
+              `;
+            })()}
+            <div class="form-pair">
+              <div class="form-field">
+                <label for="log-start-page">${escapeHtml(t(ui.lang, 'startPage'))}</label>
+                <input id="log-start-page" class="input" type="number" min="1" max="604" value="${log.startPage}" />
+              </div>
+              <div class="form-field">
+                <label for="log-end-page">${escapeHtml(t(ui.lang, 'endPage'))}</label>
+                <input id="log-end-page" class="input" type="number" min="1" max="604" value="${log.endPage}" />
+              </div>
             </div>
             <div class="form-field full">
               <label for="log-pages">${escapeHtml(t(ui.lang, 'pagesRecited'))} (${escapeHtml(t(ui.lang, 'juzLabel'))} ${pageToJuz(log.startPage)})</label>
@@ -2505,7 +2601,7 @@ function renderTeacherView() {
                                      <strong>${st ? escapeHtml(getStudentName(st)) : ''}</strong>
                                      <span class="badge badge-${band}">${m.masteryScore}%</span>
                                    </div>
-                                   <div class="muted">${escapeHtml(getSurahName(s.surahNum))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''} · ${escapeHtml(formatDate(s.date, ui.lang))}${errCount > 0 ? ` · <strong style="color:var(--danger);">⚠ ${errCount}</strong>` : ''}</div>
+                                   <div class="muted">${escapeHtml(getSurahName(s.surahNum))}${escapeHtml(formatSessionAyahRange(s))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''} · ${escapeHtml(formatDate(s.date, ui.lang))}${errCount > 0 ? ` · <strong style="color:var(--danger);">⚠ ${errCount}</strong>` : ''}</div>
                                    ${s.notes ? `<div style="margin-top: 5px; font-size: 12.5px;">📝 ${escapeHtml(s.notes)}</div>` : ''}
                                    <div class="row-wrap" style="justify-content: flex-end; margin-top: 6px; gap: 6px;">
                                      <button type="button" class="btn btn-sm" data-open-session-mushaf="${s.id}">${escapeHtml(t(ui.lang, 'viewSessionMushafBtn'))}</button>
@@ -3581,7 +3677,7 @@ function renderStudentView() {
                           <strong>${escapeHtml(getSurahName(s.surahNum))} (${s.pagesRecited} ${escapeHtml(t(ui.lang, 'pagesUnit'))})</strong>
                           <span class="badge badge-${band}">${m.masteryScore}%</span>
                         </div>
-                        <div class="muted">${escapeHtml(formatDate(s.date, ui.lang))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''}${errCount > 0 ? ` · ⚠ ${errCount}` : ''}</div>
+                        <div class="muted">${escapeHtml(formatDate(s.date, ui.lang))}${escapeHtml(formatSessionAyahRange(s))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''}${errCount > 0 ? ` · ⚠ ${errCount}` : ''}</div>
                         ${s.notes ? `<div style="margin-top: 5px; font-size: 12.5px;">📝 ${escapeHtml(s.notes)}</div>` : ''}
                         <div style="margin-top: 6px; display:flex; justify-content:flex-end;">
                           <button type="button" class="btn btn-sm" data-open-session-mushaf="${s.id}">${escapeHtml(t(ui.lang, 'viewSessionMushafBtn'))}</button>
@@ -4853,7 +4949,7 @@ function renderModals() {
                            return `
                              <div class="card-flat">
                                <div class="row-between" style="flex-wrap:wrap; gap:6px;">
-                                 <strong>${escapeHtml(getSurahName(s.surahNum))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''}</strong>
+                                 <strong>${escapeHtml(getSurahName(s.surahNum))}${escapeHtml(formatSessionAyahRange(s))} · ${escapeHtml(t(ui.lang, `types.${s.type}`))} · ص ${s.startPage}${s.endPage > s.startPage ? `–${s.endPage}` : ''}</strong>
                                  <div class="row-wrap" style="gap:5px;">
                                    <span class="badge badge-${band}">${mInfo.masteryScore}%</span>
                                    <button type="button" class="btn btn-sm" data-open-session-mushaf="${s.id}">${escapeHtml(t(ui.lang, 'viewSessionMushafBtn'))}</button>
@@ -5761,17 +5857,66 @@ function bindEvents() {
   document.getElementById('log-type')?.addEventListener('change', (e) => { ui.logger.type = e.target.value; render(); });
   document.getElementById('log-surah')?.addEventListener('change', (e) => {
     const s = getSurah(e.target.value);
-    ui.logger.surahNum = s.num; ui.logger.startPage = s.startPage; ui.logger.endPage = Math.min(s.endPage, s.startPage + 1);
-    ui.logger.pagesRecited = Math.max(0.5, ui.logger.endPage - ui.logger.startPage + 1); render();
+    ui.logger.surahNum = s.num;
+    ui.logger.startPage = s.startPage;
+    ui.logger.endPage = Math.min(s.endPage, s.startPage + 1);
+    const ayahRange = getAyahRangeForSurahPages(s.num, ui.logger.startPage, ui.logger.endPage);
+    ui.logger.startAyah = ayahRange.startAyah;
+    ui.logger.endAyah = ayahRange.endAyah;
+    ui.logger.pagesRecited = Math.max(0.5, ui.logger.endPage - ui.logger.startPage + 1);
+    render();
   });
+
+  const syncAyahInputsToPages = (reRender = false) => {
+    const s = getSurah(ui.logger.surahNum);
+    const maxAyah = s.ayahCount || 1;
+    const rawStart = Number(document.getElementById('log-start-ayah')?.value);
+    const rawEnd = Number(document.getElementById('log-end-ayah')?.value);
+    if (!Number.isFinite(rawStart) || rawStart < 1) {
+      if (!reRender) return;
+    }
+    const a1 = Math.max(1, Math.min(maxAyah, rawStart || 1));
+    const a2 = Math.max(a1, Math.min(maxAyah, rawEnd || a1));
+    ui.logger.startAyah = a1;
+    ui.logger.endAyah = a2;
+    const synced = getPageRangeForSurahAyahs(s.num, a1, a2);
+    ui.logger.startPage = synced.startPage;
+    ui.logger.endPage = synced.endPage;
+    ui.logger.pagesRecited = synced.pagesRecited;
+    if (reRender) {
+      render();
+    } else {
+      const hintEl = document.getElementById('log-ayah-range-hint');
+      if (hintEl) hintEl.textContent = t(ui.lang, 'surahAyahRangeHint', { total: maxAyah, selected: a2 - a1 + 1 });
+      const spEl = document.getElementById('log-start-page');
+      const epEl = document.getElementById('log-end-page');
+      const pgEl = document.getElementById('log-pages');
+      if (spEl) spEl.value = String(ui.logger.startPage);
+      if (epEl) epEl.value = String(ui.logger.endPage);
+      if (pgEl) pgEl.value = String(ui.logger.pagesRecited);
+    }
+  };
+
+  document.getElementById('log-start-ayah')?.addEventListener('input', () => syncAyahInputsToPages(false));
+  document.getElementById('log-start-ayah')?.addEventListener('change', () => syncAyahInputsToPages(true));
+  document.getElementById('log-end-ayah')?.addEventListener('input', () => syncAyahInputsToPages(false));
+  document.getElementById('log-end-ayah')?.addEventListener('change', () => syncAyahInputsToPages(true));
+
   document.getElementById('log-start-page')?.addEventListener('input', (e) => {
     const val = Math.max(1, Math.min(604, Number(e.target.value) || 1));
     ui.logger.startPage = val; if (ui.logger.endPage < val) ui.logger.endPage = val;
+    const ayahRange = getAyahRangeForSurahPages(ui.logger.surahNum, ui.logger.startPage, ui.logger.endPage);
+    ui.logger.startAyah = ayahRange.startAyah;
+    ui.logger.endAyah = ayahRange.endAyah;
     ui.logger.pagesRecited = Math.max(0.5, ui.logger.endPage - ui.logger.startPage + 1); render();
   });
   document.getElementById('log-end-page')?.addEventListener('input', (e) => {
     const val = Math.max(ui.logger.startPage, Math.min(604, Number(e.target.value) || ui.logger.startPage));
-    ui.logger.endPage = val; ui.logger.pagesRecited = Math.max(0.5, ui.logger.endPage - ui.logger.startPage + 1); render();
+    ui.logger.endPage = val;
+    const ayahRange = getAyahRangeForSurahPages(ui.logger.surahNum, ui.logger.startPage, ui.logger.endPage);
+    ui.logger.startAyah = ayahRange.startAyah;
+    ui.logger.endAyah = ayahRange.endAyah;
+    ui.logger.pagesRecited = Math.max(0.5, ui.logger.endPage - ui.logger.startPage + 1); render();
   });
   document.getElementById('log-pages')?.addEventListener('input', (e) => { ui.logger.pagesRecited = Math.max(0.25, Number(e.target.value) || 0.25); render(); });
   document.getElementById('log-notes')?.addEventListener('input', (e) => { ui.logger.notes = e.target.value; });
@@ -5789,6 +5934,10 @@ function bindEvents() {
     }
     const typeVal = document.getElementById('log-type')?.value || ui.logger.type;
     const surahVal = Number(document.getElementById('log-surah')?.value ?? ui.logger.surahNum) || 1;
+    const surahObj = getSurah(surahVal);
+    const maxAyahVal = surahObj.ayahCount || 1;
+    const startAyahVal = Math.max(1, Math.min(maxAyahVal, Number(document.getElementById('log-start-ayah')?.value ?? ui.logger.startAyah) || 1));
+    const endAyahVal = Math.max(startAyahVal, Math.min(maxAyahVal, Number(document.getElementById('log-end-ayah')?.value ?? ui.logger.endAyah) || startAyahVal));
     const startPageVal = Math.max(1, Math.min(604, Number(document.getElementById('log-start-page')?.value ?? ui.logger.startPage) || 1));
     const endPageVal = Math.max(startPageVal, Math.min(604, Number(document.getElementById('log-end-page')?.value ?? ui.logger.endPage) || startPageVal));
     const pagesVal = Math.max(0.25, Number(document.getElementById('log-pages')?.value ?? ui.logger.pagesRecited) || 0.25);
@@ -5838,6 +5987,8 @@ function bindEvents() {
       date: sessionDate,
       type: typeVal,
       surahNum: surahVal,
+      startAyah: startAyahVal,
+      endAyah: endAyahVal,
       startPage: startPageVal,
       endPage: endPageVal,
       pagesRecited: pagesVal,
