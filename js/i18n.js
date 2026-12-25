@@ -1,5 +1,5 @@
 // Bilingual Arabic (RTL) & English (LTR) translations
-import { APP_CONFIG } from './app-config.js?v=2.25';
+import { APP_CONFIG } from './app-config.js?v=2.26';
 
 export const I18N = {
   ar: {
@@ -400,6 +400,17 @@ export const I18N = {
     todayDoneBadge: '✓ تم التسميع اليوم',
     hifzShortBadge: 'حفظ',
     reviewShortBadge: 'مراجعة',
+    simpleCheckItqan: 'إتقان',
+    simpleCheckRepeat: 'إعادة',
+    simpleResultLabel: 'التقييم',
+    simpleWhereReachedBtn: '📍 وين وصل؟',
+    simpleHideProgressBtn: 'إخفاء الموضع',
+    simpleProgressTitle: '📍 موضع الطالب الحالي',
+    simpleLastHifzTitle: '📖 آخر حفظ جديد',
+    simpleLastReviewTitle: '🔁 آخر مراجعة',
+    simpleNoHifzYet: 'لم يُسجّل حفظ جديد بعد',
+    simpleNoReviewYet: 'لم تُسجّل مراجعة بعد',
+    simpleCurrentJuzFallback: 'الجزء الحالي: الجزء {juz}',
     // Permanent Database & Automated Daily Email Backup
     dbSavedBadge: '💾 قاعدة البيانات محفوظة',
     dbSavedGithubBadge: '✓ محفوظ · GitHub',
@@ -1069,6 +1080,17 @@ export const I18N = {
     todayDoneBadge: '✓ Logged today',
     hifzShortBadge: 'Hifz',
     reviewShortBadge: 'Review',
+    simpleCheckItqan: 'Itqan (Mastered)',
+    simpleCheckRepeat: 'Repeat',
+    simpleResultLabel: 'Assessment',
+    simpleWhereReachedBtn: '📍 Where Reached?',
+    simpleHideProgressBtn: 'Hide Position',
+    simpleProgressTitle: '📍 Student Current Position',
+    simpleLastHifzTitle: '📖 Latest New Hifz',
+    simpleLastReviewTitle: '🔁 Latest Review',
+    simpleNoHifzYet: 'No new Hifz logged yet',
+    simpleNoReviewYet: 'No review logged yet',
+    simpleCurrentJuzFallback: 'Current Juz: Juz {juz}',
     // Permanent Database & Automated Daily Email Backup
     dbSavedBadge: '💾 Database Saved',
     dbSavedGithubBadge: '✓ Saved · GitHub Sync',
