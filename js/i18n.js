@@ -1,5 +1,5 @@
 // Bilingual Arabic (RTL) & English (LTR) translations
-import { APP_CONFIG } from './app-config.js?v=2.24';
+import { APP_CONFIG } from './app-config.js?v=2.25';
 
 export const I18N = {
   ar: {
@@ -385,6 +385,21 @@ export const I18N = {
     ayahUnit: 'آية',
     ayahShort: 'آية',
     surahAyahRangeHint: 'آيات السورة: 1 – {total} · المحدد للتسميع: {selected} آية',
+    // v25 Teacher Simple vs Advanced Mode & Quarter-Page Stepper
+    teacherModeSimple: '✨ واجهة بسيطة',
+    teacherModeAdvanced: '⚙️ واجهة متقدمة',
+    simpleReciteBtn: '📝 تسميع ومراجعة',
+    simpleHifzSection: '📖 السورة المسمّعة (حفظ)',
+    simpleReviewSection: '🔁 السورة المراجعة',
+    selectJuzLabel: 'الجزء',
+    selectSurahLabel: 'السورة',
+    noReviewOption: '— بدون مراجعة اليوم —',
+    saveSimpleBtn: '✓ حفظ التسميع والمراجعة',
+    simpleSavedToast: 'تم حفظ التسميع{review} للطالب {student} ✓',
+    simpleSavedWithReview: ' والمراجعة',
+    todayDoneBadge: '✓ تم التسميع اليوم',
+    hifzShortBadge: 'حفظ',
+    reviewShortBadge: 'مراجعة',
     // Permanent Database & Automated Daily Email Backup
     dbSavedBadge: '💾 قاعدة البيانات محفوظة',
     dbSavedGithubBadge: '✓ محفوظ · GitHub',
@@ -1039,6 +1054,21 @@ export const I18N = {
     ayahUnit: 'Ayahs',
     ayahShort: 'Ayah',
     surahAyahRangeHint: 'Surah Ayahs: 1–{total} · Selected: {selected} Ayahs',
+    // v25 Teacher Simple vs Advanced Mode & Quarter-Page Stepper
+    teacherModeSimple: '✨ Simple Mode',
+    teacherModeAdvanced: '⚙️ Advanced Mode',
+    simpleReciteBtn: '📝 Hifz & Review',
+    simpleHifzSection: '📖 Recited Surah (Hifz)',
+    simpleReviewSection: '🔁 Review Surah (Murajaah)',
+    selectJuzLabel: 'Juz',
+    selectSurahLabel: 'Surah',
+    noReviewOption: '— No review today —',
+    saveSimpleBtn: '✓ Save Hifz & Review',
+    simpleSavedToast: 'Saved Hifz{review} for {student} ✓',
+    simpleSavedWithReview: ' & Review',
+    todayDoneBadge: '✓ Logged today',
+    hifzShortBadge: 'Hifz',
+    reviewShortBadge: 'Review',
     // Permanent Database & Automated Daily Email Backup
     dbSavedBadge: '💾 Database Saved',
     dbSavedGithubBadge: '✓ Saved · GitHub Sync',
