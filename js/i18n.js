@@ -1,5 +1,5 @@
 // Bilingual Arabic (RTL) & English (LTR) translations
-import { APP_CONFIG } from './app-config.js?v=2.26';
+import { APP_CONFIG } from './app-config.js?v=2.27';
 
 export const I18N = {
   ar: {
@@ -14,6 +14,18 @@ export const I18N = {
       parent: 'ولي الأمر',
       mushaf: 'المصحف الشريف',
     },
+    rolesShort: {
+      teacher: 'المعلم',
+      supervisor: 'المشرف',
+      adminUsers: 'المستخدمون',
+      student: 'الطالب',
+      parent: 'الأهل',
+      mushaf: 'المصحف',
+    },
+    pageShort: 'ص',
+    ayahSyncLabel: 'مزامنة الآية',
+    importNoMatchToast: 'لم يتم العثور على صفوف طلاب مطابقة في الملف المستورد',
+    importJsonBackupBtn: '📥 استيراد نسخة احتياطية (JSON)',
     // Login & Accounts
     loginTitle: `تسجيل الدخول إلى منصة ${APP_CONFIG.brandAr}`,
     loginSubtitle: 'سجّل الدخول بحساب المشرف أو المعلم للوصول مباشرة إلى حلقتك وطلابك',
@@ -694,6 +706,18 @@ export const I18N = {
       parent: 'Parent',
       mushaf: 'Full Quran',
     },
+    rolesShort: {
+      teacher: 'Teach',
+      supervisor: 'Super',
+      adminUsers: 'Users',
+      student: 'Student',
+      parent: 'Parent',
+      mushaf: 'Mushaf',
+    },
+    pageShort: 'p.',
+    ayahSyncLabel: 'Ayah Sync',
+    importNoMatchToast: 'No matching student rows found in the imported file',
+    importJsonBackupBtn: '📥 Import JSON Backup',
     // Login & Accounts
     loginTitle: `Sign In to ${APP_CONFIG.brandEn} Circle Manager`,
     loginSubtitle: 'Sign in as Supervisor, Teacher, or Student to open your assigned Halaqah directly',

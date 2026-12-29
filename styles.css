@@ -193,8 +193,11 @@
   font-weight: 700;
   padding: 2px 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.24);
   color: #fff;
+}
+.surah-playing-pill[hidden] {
+  display: none !important;
 }
 .surah-inline-play-btn {
   background: var(--surface);
@@ -2080,6 +2083,30 @@ tr:last-child td {
   margin-bottom: 12px;
 }
 
+.role-tab-label-short {
+  display: none;
+}
+.simple-progress-date {
+  white-space: nowrap;
+  display: inline-block;
+}
+.brand h1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.brand-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.version-tag {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .print-only-block {
   display: none;
 }
@@ -2115,10 +2142,14 @@ tr:last-child td {
     min-height: 48px;
     padding: 5px 2px;
     border-radius: 10px;
-    font-size: 9.5px;
+    font-size: 10px;
     overflow: hidden;
   }
-  .role-tab span:last-child {
+  .role-tab-label-full {
+    display: none;
+  }
+  .role-tab-label-short {
+    display: inline;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -2169,6 +2200,12 @@ tr:last-child td {
   }
   .app-tools-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 440px) {
+  .simple-recite-drawer .simple-juz-surah-pair {
+    grid-template-columns: 1fr;
   }
 }
 
