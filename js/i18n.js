@@ -1,5 +1,5 @@
 // Bilingual Arabic (RTL) & English (LTR) translations
-import { APP_CONFIG } from './app-config.js?v=2.27';
+import { APP_CONFIG } from './app-config.js?v=2.28';
 
 export const I18N = {
   ar: {
@@ -26,6 +26,50 @@ export const I18N = {
     ayahSyncLabel: 'مزامنة الآية',
     importNoMatchToast: 'لم يتم العثور على صفوف طلاب مطابقة في الملف المستورد',
     importJsonBackupBtn: '📥 استيراد نسخة احتياطية (JSON)',
+    // 3-Level Workspace Architecture (V2.28)
+    levelBadgePrefix: 'المستوى',
+    levels: {
+      supervisor: {
+        num: '١',
+        title: 'الإدارة والتنسيق',
+        short: '١. الإدارة',
+        subtitle: 'إدارة الحلقات والمعلمين والاختبارات والتنسيق',
+      },
+      teacher: {
+        num: '٢',
+        title: 'متابعة المعلم',
+        short: '٢. المعلم',
+        subtitle: 'التسميع وتسجيل أخطاء الطلاب والحضور والمتابعة',
+      },
+      student: {
+        num: '٣',
+        title: 'مساعد الطالب الذكي',
+        short: '٣. الطالب',
+        subtitle: 'الحفظ والمراجعة والاستماع الذكي والمصحف الكامل',
+      },
+    },
+    tabExamsManage: 'الاختبارات',
+    tabUsersAdmin: 'المستخدمون والألوان',
+    examsTotalLabel: 'إجمالي الاختبارات',
+    examsPassRateLabel: 'نسبة النجاح',
+    examsAvgScoreLabel: 'متوسط الدرجات',
+    examPassedTag: 'ناجح',
+    examNeedsRetryTag: 'إعادة',
+    tabSmartAssistant: 'خطة الحفظ والمراجعة',
+    tabMushafSmart: 'المصحف والاستماع',
+    tabParentCard: 'بطاقة ولي الأمر',
+    assistantWelcomeTitle: 'مساعدك الذكي للحفظ والمراجعة',
+    assistantActionListenTitle: 'الاستماع والتكرار الذكي',
+    assistantActionListenSub: 'استمع للآيات بصوت القارئ مع التظليل الآلي',
+    assistantActionVoiceTitle: 'التسميع الصوتي الذكي',
+    assistantActionVoiceSub: 'اقرأ بصوتك ليصحح لك الكلمات والتجويد فوراً',
+    assistantActionMistakesTitle: 'مراجعة الأخطاء المحفوظة',
+    assistantActionMistakesSub: 'لديك {count} خطأ محفوظ بالمصحف — راجعها لتتقنها',
+    assistantNoMistakesSub: 'ممتاز! لا توجد أخطاء محفوظة للمراجعة',
+    assistantActiveJuzSurahsTitle: 'سور جزئك الحالي (الجزء {juz})',
+    assistantOpenMushafNow: '📖 افتح بالمصحف',
+    assistantPracticeNow: '🎙️ ابدأ التسميع',
+    assistantSearchToggleBtn: '🔍 بحث وتنقل بالمصحف',
     // Login & Accounts
     loginTitle: `تسجيل الدخول إلى منصة ${APP_CONFIG.brandAr}`,
     loginSubtitle: 'سجّل الدخول بحساب المشرف أو المعلم للوصول مباشرة إلى حلقتك وطلابك',
@@ -718,6 +762,50 @@ export const I18N = {
     ayahSyncLabel: 'Ayah Sync',
     importNoMatchToast: 'No matching student rows found in the imported file',
     importJsonBackupBtn: '📥 Import JSON Backup',
+    // 3-Level Workspace Architecture (V2.28)
+    levelBadgePrefix: 'Level',
+    levels: {
+      supervisor: {
+        num: '1',
+        title: 'Administration & Coordination',
+        short: '1. Admin',
+        subtitle: 'Circles, teachers, exams management & coordination',
+      },
+      teacher: {
+        num: '2',
+        title: 'Teacher Follow-Up',
+        short: '2. Teacher',
+        subtitle: 'Recitation, mistakes tracking, attendance & progress',
+      },
+      student: {
+        num: '3',
+        title: 'Smart Student Assistant',
+        short: '3. Student',
+        subtitle: 'Hifz, review, smart audio listening & full Mushaf',
+      },
+    },
+    tabExamsManage: 'Exams',
+    tabUsersAdmin: 'Users & Colors',
+    examsTotalLabel: 'Total Exams',
+    examsPassRateLabel: 'Pass Rate',
+    examsAvgScoreLabel: 'Avg Score',
+    examPassedTag: 'Passed',
+    examNeedsRetryTag: 'Retry',
+    tabSmartAssistant: 'Smart Plan',
+    tabMushafSmart: 'Mushaf & Audio',
+    tabParentCard: 'Parent Card',
+    assistantWelcomeTitle: 'Your Smart Hifz & Review Assistant',
+    assistantActionListenTitle: 'Smart Listen & Repeat',
+    assistantActionListenSub: 'Listen verse-by-verse with synchronized highlighting',
+    assistantActionVoiceTitle: 'AI Voice Recitation Coach',
+    assistantActionVoiceSub: 'Recite aloud for instant word & mistake feedback',
+    assistantActionMistakesTitle: 'Review Saved Mistakes',
+    assistantActionMistakesSub: 'You have {count} saved Mushaf mistakes to master',
+    assistantNoMistakesSub: 'Excellent! No saved mistakes left to review',
+    assistantActiveJuzSurahsTitle: 'Surahs in Your Active Juz (Juz {juz})',
+    assistantOpenMushafNow: '📖 Open Mushaf',
+    assistantPracticeNow: '🎙️ Practice Now',
+    assistantSearchToggleBtn: '🔍 Search & Jump in Mushaf',
     // Login & Accounts
     loginTitle: `Sign In to ${APP_CONFIG.brandEn} Circle Manager`,
     loginSubtitle: 'Sign in as Supervisor, Teacher, or Student to open your assigned Halaqah directly',

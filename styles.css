@@ -2209,6 +2209,295 @@ tr:last-child td {
   }
 }
 
+/* =========================================================
+   3-LEVEL WORKSPACE REDESIGN (V2.28)
+   Level 1: Management | Level 2: Teacher | Level 3: Student
+   ========================================================= */
+.role-nav.level-nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  overflow-x: visible;
+  padding: 2px 0 6px;
+  margin-bottom: 18px;
+}
+
+.role-tab.level-tab {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 12px 15px;
+  border-radius: 16px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: start;
+  white-space: normal;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.role-tab.level-tab:hover {
+  transform: translateY(-1px);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-md);
+}
+
+.level-tab-icon-wrap {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  flex-shrink: 0;
+  background: var(--primary-soft);
+  color: var(--primary);
+  transition: background 0.16s ease;
+}
+
+.level-tab-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.level-tab-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--primary);
+  letter-spacing: 0.01em;
+}
+
+.level-tab-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--text);
+}
+
+.level-tab-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.role-tab.level-tab.active.level-supervisor {
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+  border-color: #1d4ed8;
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(29, 78, 216, 0.25);
+}
+.role-tab.level-tab.active.level-teacher {
+  background: linear-gradient(135deg, var(--primary) 0%, #0a5441 100%);
+  border-color: var(--primary);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(15, 110, 86, 0.25);
+}
+.role-tab.level-tab.active.level-student {
+  background: linear-gradient(135deg, #0f6e56 0%, #b47c18 100%);
+  border-color: #0f6e56;
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(180, 124, 24, 0.24);
+}
+.role-tab.level-tab.active .level-tab-icon-wrap {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.role-tab.level-tab.active .level-tab-kicker,
+.role-tab.level-tab.active .level-tab-title {
+  color: #fff;
+}
+.role-tab.level-tab.active .level-tab-sub {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+/* Workspace Level Banner */
+.level-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-inline-start: 5px solid var(--primary);
+  box-shadow: var(--shadow-sm);
+  flex-wrap: wrap;
+}
+.level-banner.level-1 {
+  border-inline-start-color: #1d4ed8;
+  background: linear-gradient(90deg, rgba(29, 78, 216, 0.06) 0%, var(--surface) 45%);
+}
+.level-banner.level-2 {
+  border-inline-start-color: var(--primary);
+  background: linear-gradient(90deg, rgba(15, 110, 86, 0.07) 0%, var(--surface) 45%);
+}
+.level-banner.level-3 {
+  border-inline-start-color: var(--gold);
+  background: linear-gradient(90deg, rgba(201, 151, 56, 0.1) 0%, var(--surface) 45%);
+}
+.level-banner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--primary-soft);
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+.level-banner.level-1 .level-banner-chip {
+  background: rgba(29, 78, 216, 0.12);
+  color: #1d4ed8;
+}
+.level-banner.level-3 .level-banner-chip {
+  background: var(--gold-soft);
+  color: #8c5d0b;
+}
+.level-banner-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+.level-banner-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* Level 3: Smart Student Assistant Grid */
+.assistant-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.assistant-action-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 15px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: start;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.assistant-action-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+  box-shadow: var(--shadow-md);
+}
+.assistant-action-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+  flex-shrink: 0;
+  background: var(--primary-soft);
+}
+.assistant-action-card.is-gold .assistant-action-icon {
+  background: var(--gold-soft);
+}
+.assistant-action-card.is-alert .assistant-action-icon {
+  background: rgba(185, 28, 28, 0.1);
+}
+.assistant-action-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+  margin-bottom: 3px;
+}
+.assistant-action-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.assistant-surah-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+}
+.assistant-surah-tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+@media (max-width: 640px) {
+  .role-nav.level-nav {
+    display: flex;
+    gap: 6px;
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    margin-bottom: 0;
+  }
+  .role-tab.level-tab {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 3px;
+    padding: 6px 4px;
+    min-height: 54px;
+    border-radius: 12px;
+    text-align: center;
+    box-shadow: none;
+  }
+  .level-tab-icon-wrap {
+    width: auto;
+    height: auto;
+    background: transparent !important;
+    font-size: 18px;
+  }
+  .level-tab-kicker,
+  .level-tab-sub,
+  .level-tab-title {
+    display: none;
+  }
+  .role-tab.level-tab .role-tab-label-short {
+    display: inline;
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .role-tab.level-tab.active .role-tab-label-short {
+    color: #fff;
+  }
+  .level-banner {
+    padding: 11px 13px;
+  }
+  .level-banner-title {
+    font-size: 15px;
+  }
+  .assistant-action-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media print {
   .no-print {
     display: none !important;
