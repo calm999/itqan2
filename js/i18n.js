@@ -1,5 +1,5 @@
 // Bilingual Arabic (RTL) & English (LTR) translations
-import { APP_CONFIG } from './app-config.js?v=2.28';
+import { APP_CONFIG } from './app-config.js?v=2.29';
 
 export const I18N = {
   ar: {
@@ -26,7 +26,7 @@ export const I18N = {
     ayahSyncLabel: 'مزامنة الآية',
     importNoMatchToast: 'لم يتم العثور على صفوف طلاب مطابقة في الملف المستورد',
     importJsonBackupBtn: '📥 استيراد نسخة احتياطية (JSON)',
-    // 3-Level Workspace Architecture (V2.28)
+    // 3-Level Workspace Architecture (V2.29)
     levelBadgePrefix: 'المستوى',
     levels: {
       supervisor: {
@@ -762,7 +762,7 @@ export const I18N = {
     ayahSyncLabel: 'Ayah Sync',
     importNoMatchToast: 'No matching student rows found in the imported file',
     importJsonBackupBtn: '📥 Import JSON Backup',
-    // 3-Level Workspace Architecture (V2.28)
+    // 3-Level Workspace Architecture (V2.29)
     levelBadgePrefix: 'Level',
     levels: {
       supervisor: {

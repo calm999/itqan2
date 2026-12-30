@@ -1,4 +1,4 @@
-import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.28';
+import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.29';
 import {
   MISTAKE_WEIGHTS,
   calcWeightedMistakes,
@@ -11,8 +11,8 @@ import {
   encodeParentSnapshot,
   decodeParentSnapshot,
   getMasteryBand,
-} from './analytics.js?v=2.28';
-import { t, formatDate } from './i18n.js?v=2.28';
+} from './analytics.js?v=2.29';
+import { t, formatDate } from './i18n.js?v=2.29';
 import {
   REGIONS,
   ALL_REGION_IDS,
@@ -74,7 +74,7 @@ import {
   saveDbFileHandle,
   loadDbFileHandle,
   clearDbFileHandle,
-} from './storage.js?v=2.28';
+} from './storage.js?v=2.29';
 import {
   STAGES,
   getStageLabel,
@@ -87,7 +87,7 @@ import {
   importWorkbookToState,
   rowsToTsv,
   bytesToBase64,
-} from './excel-io.js?v=2.28';
+} from './excel-io.js?v=2.29';
 import {
   EXPECTED_QURAN_SHA256,
   QURAN_RECITERS,
@@ -103,7 +103,7 @@ import {
   estimateAyahAtProgress,
   estimateProgressForAyah,
   getNextAyahInMushaf,
-} from './mushaf.js?v=2.28';
+} from './mushaf.js?v=2.29';
 import {
   SUPABASE_SETUP_SQL,
   loadCloudConfig,
@@ -112,7 +112,7 @@ import {
   encodeCloudSyncLink,
   decodeCloudSyncToken,
   createCloudSyncController,
-} from './cloud-sync.js?v=2.28';
+} from './cloud-sync.js?v=2.29';
 import {
   GITHUB_BACKUP_WORKFLOW_YAML,
   getLocalTodayDateStr,
@@ -132,17 +132,17 @@ import {
   buildDailyBackupEmailSummary,
   sendBackupViaWebhookOrEmailJS,
   recordBackupLog,
-} from './backup.js?v=2.28';
+} from './backup.js?v=2.29';
 import {
   normalizeQuranWord,
   buildPageWordStream,
   alignRecitationToPage,
   isSpeechRecognitionSupported,
   createSpeechListener,
-} from './recitation-listener.js?v=2.28';
-import { APP_CONFIG } from './app-config.js?v=2.28';
+} from './recitation-listener.js?v=2.29';
+import { APP_CONFIG } from './app-config.js?v=2.29';
 
-const APP_VERSION = 'V2.28';
+const APP_VERSION = 'V2.29';
 const AUTH_KEY = APP_CONFIG.authKey;
 const IS_LOCAL_HOST = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
 const THEME_LIST = [
@@ -1747,9 +1747,10 @@ function renderMushafPageBlock(pageNum, optionsOrInteractive = false) {
   let html = '';
   let lastSurah = null;
   let voiceWordCounter = 0;
+  const showInlineAudio = surface !== 'modal' && !opts.hideAudioControls;
   for (const group of surahGroups) {
     const sInfo = getSurah(group.surahNum);
-    const isSurahPlaying = activeSurah === group.surahNum;
+    const isSurahPlaying = showInlineAudio && activeSurah === group.surahNum;
     const surahPlayBtnLabel = isSurahPlaying && ui.isAudioPlaying ? '⏸' : t(ui.lang, 'playThisSurahBtn');
 
     html += `<div class="mushaf-surah-section ${isSurahPlaying ? 'surah-playing' : ''}" data-surah-section="${group.surahNum}">`;
@@ -1757,10 +1758,14 @@ function renderMushafPageBlock(pageNum, optionsOrInteractive = false) {
       html += `
         <div class="mushaf-surah-banner ${isSurahPlaying ? 'surah-playing' : ''}" data-surah-banner="${group.surahNum}">
           <span>سورة ${escapeHtml(sInfo.ar)} <bdi>(${sInfo.num})</bdi></span>
-          <div class="row-wrap" style="gap: 6px; align-items: center;">
-            <span class="surah-playing-pill" data-surah-playing-pill ${isSurahPlaying ? '' : 'hidden'}>${escapeHtml(t(ui.lang, 'surahPlayingBadge'))}</span>
-            ${surface !== 'modal' ? `<button type="button" class="btn btn-sm surah-inline-play-btn" data-play-surah-inline="${group.surahNum}">${escapeHtml(surahPlayBtnLabel)}</button>` : ''}
-          </div>
+          ${
+            showInlineAudio
+              ? `<div class="row-wrap" style="gap: 6px; align-items: center;">
+                   <span class="surah-playing-pill" data-surah-playing-pill ${isSurahPlaying ? '' : 'hidden'}>${escapeHtml(t(ui.lang, 'surahPlayingBadge'))}</span>
+                   <button type="button" class="btn btn-sm surah-inline-play-btn" data-play-surah-inline="${group.surahNum}">${escapeHtml(surahPlayBtnLabel)}</button>
+                 </div>`
+              : ''
+          }
         </div>
       `;
       if (group.surahNum !== 1 && group.surahNum !== 9) {
@@ -1770,10 +1775,14 @@ function renderMushafPageBlock(pageNum, optionsOrInteractive = false) {
       html += `
         <div class="mushaf-surah-continuation ${isSurahPlaying ? 'surah-playing' : ''}" data-surah-banner="${group.surahNum}">
           <span>سورة ${escapeHtml(sInfo.ar)} <bdi>(${sInfo.num})</bdi> <span style="font-weight: 500; opacity: 0.85;">${escapeHtml(t(ui.lang, 'surahContinueLabel'))}</span></span>
-          <div class="row-wrap" style="gap: 6px; align-items: center;">
-            <span class="surah-playing-pill" data-surah-playing-pill ${isSurahPlaying ? '' : 'hidden'}>${escapeHtml(t(ui.lang, 'surahPlayingBadge'))}</span>
-            ${surface !== 'modal' ? `<button type="button" class="btn btn-sm surah-inline-play-btn" data-play-surah-inline="${group.surahNum}">${escapeHtml(surahPlayBtnLabel)}</button>` : ''}
-          </div>
+          ${
+            showInlineAudio
+              ? `<div class="row-wrap" style="gap: 6px; align-items: center;">
+                   <span class="surah-playing-pill" data-surah-playing-pill ${isSurahPlaying ? '' : 'hidden'}>${escapeHtml(t(ui.lang, 'surahPlayingBadge'))}</span>
+                   <button type="button" class="btn btn-sm surah-inline-play-btn" data-play-surah-inline="${group.surahNum}">${escapeHtml(surahPlayBtnLabel)}</button>
+                 </div>`
+              : ''
+          }
         </div>
       `;
     }
@@ -1786,9 +1795,9 @@ function renderMushafPageBlock(pageNum, optionsOrInteractive = false) {
       const key = `${surahNum}:${ayahNum}`;
       const markedType = sessionMarksMap?.[key];
       const savedErr = savedMistakesPageMap?.[key];
-      const isPlaying = ui.activePlayingAyah?.key === key && (!opts.disablePlayHighlight);
+      const isPlaying = showInlineAudio && ui.activePlayingAyah?.key === key && (!opts.disablePlayHighlight);
       const isVoiceActiveOnPage =
-        surface !== 'modal' &&
+        showInlineAudio &&
         ui.voiceCoach.page === p &&
         (ui.voiceCoach.isListening || Boolean(ui.voiceCoach.transcript) || ui.voiceCoach.hideText || (ui.voiceCoach.revealedUpTo || 0) > 0);
       const isVoiceCurrentAyah = isVoiceActiveOnPage && ui.voiceCoach.alignment?.currentWord?.key === key;
@@ -1829,7 +1838,7 @@ function renderMushafPageBlock(pageNum, optionsOrInteractive = false) {
     html += `</div>`;
   }
 
-  const showActiveBar = surface !== 'modal' && (ui.activePlayingAyah || opts.interactivePlay || ui.syncedAyahPlayMode);
+  const showActiveBar = showInlineAudio && (ui.activePlayingAyah || opts.interactivePlay || ui.syncedAyahPlayMode);
 
   return `
     <div class="mushaf-page-frame" data-mushaf-surface="${surface}">
@@ -2800,8 +2809,7 @@ function renderTeacherView() {
 
           <!-- Compact On-Demand Logger Tools Strip (Wraps cleanly so all buttons stay visible on phones) -->
           <div class="row-wrap" style="margin-top: 12px; gap: 6px;">
-            <button type="button" class="btn btn-sm btn-primary" id="open-voice-coach-logger-btn">${escapeHtml(t(ui.lang, 'reciteOpenCoachInLoggerBtn'))}</button>
-            <button type="button" class="btn btn-sm btn-gold" id="toggle-logger-mushaf-btn">${escapeHtml(ui.showLoggerMushaf ? t(ui.lang, 'mushafHideInLogger') : t(ui.lang, 'mushafOpenInLogger'))}</button>
+            <button type="button" class="btn btn-sm btn-primary" id="toggle-logger-mushaf-btn">${escapeHtml(ui.showLoggerMushaf ? t(ui.lang, 'mushafHideInLogger') : t(ui.lang, 'mushafOpenInLogger'))}</button>
             ${
               selectedStudent.lastRecitationPage > 0
                 ? `<button type="button" class="btn btn-sm" id="open-logger-last-page-btn" data-open-logger-page="${selectedStudent.lastRecitationPage}">📖 ${escapeHtml(t(ui.lang, 'pageShort'))} ${selectedStudent.lastRecitationPage}</button>`
@@ -2817,33 +2825,27 @@ function renderTeacherView() {
                   const savedPages = getStudentMistakePages(selectedStudent);
                   const currentPageErrors = savedPages.find((g) => g.page === Number(log.startPage))?.mistakes || [];
                   return `<div style="margin-top: 12px;" class="stack-sm">
-                   ${renderQuranAudioBar(log.surahNum, true)}
-                   ${renderVoiceRecitationCoach(log.startPage, 'logger')}
-                   <div class="row-wrap" style="justify-content:space-between; background: var(--primary-soft); padding: 8px 10px; border-radius: 10px; gap: 8px;">
-                     <div class="row-wrap" style="gap: 5px; align-items: center;">
-                       <span style="font-size: 12px; font-weight: 700; color: var(--primary);">${escapeHtml(t(ui.lang, 'clickAyahActionLabel'))}</span>
-                       <button type="button" class="btn btn-sm ${ui.loggerMushafClickMode === 'mark' ? 'btn-primary' : ''}" data-logger-click-mode="mark">${escapeHtml(t(ui.lang, 'clickActionMark'))}</button>
-                       <button type="button" class="btn btn-sm ${ui.loggerMushafClickMode === 'listen' ? 'btn-primary' : ''}" data-logger-click-mode="listen">${escapeHtml(t(ui.lang, 'clickActionListen'))}</button>
-                     </div>
-                     <div class="row-wrap">
-                       ${Object.entries(MISTAKE_WEIGHTS)
-                         .map(([k, w]) => `<button type="button" class="btn btn-sm ${ui.activeMistakeBrush === k ? 'btn-primary' : ''}" data-brush="${k}">${escapeHtml(t(ui.lang, `mistakes.${k}`))} (${w.toFixed(2)})</button>`)
-                         .join('')}
-                       <button type="button" class="btn btn-sm ${ui.activeMistakeBrush === 'clear' ? 'btn-primary' : ''}" data-brush="clear">${escapeHtml(t(ui.lang, 'mistakeBrushClear'))}</button>
-                       ${
-                         currentPageErrors.length > 0 && canEditStudentProgress(state, ui.authUser, selectedStudent.id)
-                           ? `<button type="button" class="btn btn-sm" style="color:var(--danger);" data-clear-page-mistakes="${selectedStudent.id}" data-page="${log.startPage}">
-                                ${escapeHtml(t(ui.lang, 'clearPageMistakesBtn'))} (${currentPageErrors.length})
-                              </button>`
-                           : ''
-                       }
-                       ${Object.keys(ui.markedAyahs || {}).length > 0 ? `<button type="button" class="btn btn-sm" id="clear-marked-ayahs-btn">${escapeHtml(t(ui.lang, 'clearMarkedAyahsBtn'))}</button>` : ''}
-                     </div>
+                   <div class="row-wrap" style="background: var(--primary-soft); padding: 9px 10px; border-radius: 10px; gap: 6px; align-items: center;">
+                     <span style="font-size: 12px; font-weight: 800; color: var(--primary);">✍️ ${escapeHtml(t(ui.lang, 'weightedMistakesTitle'))}:</span>
+                     ${Object.entries(MISTAKE_WEIGHTS)
+                       .map(([k, w]) => `<button type="button" class="btn btn-sm ${ui.activeMistakeBrush === k ? 'btn-primary' : ''}" data-brush="${k}">${escapeHtml(t(ui.lang, `mistakes.${k}`))} (${w.toFixed(2)})</button>`)
+                       .join('')}
+                     <button type="button" class="btn btn-sm ${ui.activeMistakeBrush === 'clear' ? 'btn-primary' : ''}" data-brush="clear">${escapeHtml(t(ui.lang, 'mistakeBrushClear'))}</button>
+                     ${
+                       currentPageErrors.length > 0 && canEditStudentProgress(state, ui.authUser, selectedStudent.id)
+                         ? `<button type="button" class="btn btn-sm" style="color:var(--danger);" data-clear-page-mistakes="${selectedStudent.id}" data-page="${log.startPage}">
+                              ${escapeHtml(t(ui.lang, 'clearPageMistakesBtn'))} (${currentPageErrors.length})
+                            </button>`
+                         : ''
+                     }
+                     ${Object.keys(ui.markedAyahs || {}).length > 0 ? `<button type="button" class="btn btn-sm" id="clear-marked-ayahs-btn">${escapeHtml(t(ui.lang, 'clearMarkedAyahsBtn'))}</button>` : ''}
                    </div>
                    <div id="mushaf-page-host" data-surface="logger" data-page="${log.startPage}">
                      ${renderMushafPageBlock(log.startPage, {
-                       interactiveMark: ui.loggerMushafClickMode === 'mark',
-                       interactivePlay: ui.loggerMushafClickMode === 'listen',
+                       interactiveMark: true,
+                       interactivePlay: false,
+                       disablePlayHighlight: true,
+                       hideAudioControls: true,
                        studentMistakesMap: selectedStudent?.mushafMistakes || null,
                        surface: 'logger',
                      })}
