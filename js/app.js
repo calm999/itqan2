@@ -3620,7 +3620,7 @@ function renderSupervisorView() {
                 <option value="all">${escapeHtml(t(ui.lang, 'allCircles'))}</option>
                 ${managedCircles.map((c) => `<option value="${c.id}" ${ui.supervisorExamCircleFilter === c.id ? 'selected' : ''}>${escapeHtml(getCircleName(c))}</option>`).join('')}
               </select>
-              ${managedStudents.length > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="open-add-exam-btn-sup">+ ${escapeHtml(t(ui.lang, 'addExamBtn'))}</button>` : ''}
+              ${managedStudents.length > 0 ? `<button type="button" class="btn btn-primary btn-sm" id="open-add-exam-btn-sup">${escapeHtml(t(ui.lang, 'addExamBtn'))}</button>` : ''}
             </div>
           </div>
           ${
@@ -5884,6 +5884,8 @@ function bindEvents() {
     ui.loginError = '';
     ui.teacherCircleFilter = '';
     ui.teacherStageFilter = 'all';
+    ui.supervisorSubTab = 'students';
+    ui.studentSubTab = 'assistant';
     ui.role = user.role === 'supervisor' ? 'supervisor' : user.role === 'teacher' ? 'teacher' : 'student';
     try { localStorage.setItem(AUTH_KEY, JSON.stringify(user)); } catch {}
     render();
