@@ -1,5 +1,5 @@
 // Bilingual Arabic (RTL) & English (LTR) translations
-import { APP_CONFIG } from './app-config.js?v=2.30';
+import { APP_CONFIG } from './app-config.js?v=2.31';
 
 export const I18N = {
   ar: {
@@ -26,7 +26,7 @@ export const I18N = {
     ayahSyncLabel: 'مزامنة الآية',
     importNoMatchToast: 'لم يتم العثور على صفوف طلاب مطابقة في الملف المستورد',
     importJsonBackupBtn: '📥 استيراد نسخة احتياطية (JSON)',
-    // 3-Level Workspace Architecture (V2.30)
+    // 3-Level Workspace Architecture (V2.31)
     levelBadgePrefix: 'المستوى',
     levels: {
       supervisor: {
@@ -70,7 +70,7 @@ export const I18N = {
     assistantOpenMushafNow: '📖 افتح بالمصحف',
     assistantPracticeNow: '🎙️ ابدأ التسميع',
     assistantSearchToggleBtn: '🔍 بحث وتنقل بالمصحف',
-    // Password Reset & Mobile App Install (V2.30)
+    // Password Reset & Mobile App Install (V2.31)
     resetPasswordBtn: '🔑 إعادة الرقم السري',
     resetPasswordModalTitle: '🔑 إعادة تعيين الرقم السري',
     resetToDefaultBtn: '↺ إعادة للافتراضي (1255)',
@@ -105,6 +105,37 @@ export const I18N = {
     installAlreadyInstalledBadge: '✅ التطبيق مثبّت ويعمل كبرنامج مستقل على جهازك',
     copyAppLinkBtn: '🔗 نسخ رابط التطبيق',
     appLinkCopiedToast: 'تم نسخ رابط التطبيق ✓',
+    // Private Superior User Activity Log
+    tabActivityLog: 'سجل الاستخدام',
+    activityLogTitle: '📜 سجل استخدام المنصة الخاص (للمشرف الأعلى فقط)',
+    activityLogSubtitle: 'يُسجّل تلقائياً دخول المستخدمين، التسميع، الحضور، الاختبارات، وتعديلات الإدارة — ويمكنك تحميله كمستند Word أو Excel خاص بك في أي وقت.',
+    activityExportWordBtn: '📄 تحميل مستند Word',
+    activityExportExcelBtn: '📊 تحميل Excel',
+    activityEmailBtn: '✉️ إرسال لبريدي',
+    activityClearBtn: '🗑️ مسح السجل',
+    activityTotalEvents: 'إجمالي الأحداث',
+    activityActiveUsers: 'مستخدمون نشطون',
+    activityTodayEvents: 'نشاط اليوم',
+    activityLoginsCount: 'مرات الدخول',
+    activityAllUsersOpt: 'جميع المستخدمين',
+    activityAllCategoriesOpt: 'كل الأنشطة',
+    activitySearchPlaceholder: 'ابحث باسم المستخدم أو تفاصيل العملية...',
+    activityPerUserTitle: 'ملخص نشاط كل مستخدم',
+    activityRecentEventsTitle: 'سجل العمليات التفصيلي',
+    activityEmptyState: 'لا توجد عمليات مسجّلة مطابقة للفلتر الحالي بعد — سيبدأ السجل بالتوثيق التلقائي فور استخدام المنصة.',
+    activityClearedToast: 'تم مسح سجل الاستخدام بنجاح ✓',
+    activityWordExportedToast: 'تم تحميل مستند سجل الاستخدام (Word) ✓',
+    activityExcelExportedToast: 'تم تحميل سجل الاستخدام (Excel) ✓',
+    activityConfirmClear: 'هل تريد مسح جميع سجلات الاستخدام المحفوظة نهائياً؟ (يفضّل تحميل مستند Word أولاً)',
+    activityCatAuth: 'دخول وخروج',
+    activityCatRecitation: 'تسميع ومصحف',
+    activityCatAttendance: 'حضور وغياب',
+    activityCatExams: 'اختبارات',
+    activityCatManagement: 'إدارة وتنسيق',
+    activityCatSecurity: 'أمان ورقم سري',
+    activityCatData: 'تصدير واستيراد',
+    activityCatStudent: 'نشاط الطالب',
+    activityCatGeneral: 'عام',
     // Login & Accounts
     loginTitle: `تسجيل الدخول إلى منصة ${APP_CONFIG.brandAr}`,
     loginSubtitle: 'سجّل الدخول بحساب المشرف أو المعلم للوصول مباشرة إلى حلقتك وطلابك',
@@ -797,7 +828,7 @@ export const I18N = {
     ayahSyncLabel: 'Ayah Sync',
     importNoMatchToast: 'No matching student rows found in the imported file',
     importJsonBackupBtn: '📥 Import JSON Backup',
-    // 3-Level Workspace Architecture (V2.30)
+    // 3-Level Workspace Architecture (V2.31)
     levelBadgePrefix: 'Level',
     levels: {
       supervisor: {
@@ -841,7 +872,7 @@ export const I18N = {
     assistantOpenMushafNow: '📖 Open Mushaf',
     assistantPracticeNow: '🎙️ Practice Now',
     assistantSearchToggleBtn: '🔍 Search & Jump in Mushaf',
-    // Password Reset & Mobile App Install (V2.30)
+    // Password Reset & Mobile App Install (V2.31)
     resetPasswordBtn: '🔑 Reset Password',
     resetPasswordModalTitle: '🔑 Reset User Password',
     resetToDefaultBtn: '↺ Reset to Default (1255)',
@@ -876,6 +907,37 @@ export const I18N = {
     installAlreadyInstalledBadge: '✅ App is installed and running in standalone mode',
     copyAppLinkBtn: '🔗 Copy App Link',
     appLinkCopiedToast: 'App link copied ✓',
+    // Private Superior User Activity Log
+    tabActivityLog: 'Activity Log',
+    activityLogTitle: '📜 Private Platform Usage Log (Superior Admin Only)',
+    activityLogSubtitle: 'Automatically records user logins, recitations, attendance, exams, and admin edits — exportable anytime as your private Word or Excel document.',
+    activityExportWordBtn: '📄 Download Word Doc',
+    activityExportExcelBtn: '📊 Download Excel',
+    activityEmailBtn: '✉️ Email Summary',
+    activityClearBtn: '🗑️ Clear Log',
+    activityTotalEvents: 'Total Events',
+    activityActiveUsers: 'Active Users',
+    activityTodayEvents: 'Today',
+    activityLoginsCount: 'Logins',
+    activityAllUsersOpt: 'All Users',
+    activityAllCategoriesOpt: 'All Activities',
+    activitySearchPlaceholder: 'Search by username or action details...',
+    activityPerUserTitle: 'Usage Summary by User',
+    activityRecentEventsTitle: 'Detailed Activity Timeline',
+    activityEmptyState: 'No matching activity records yet — actions will be logged automatically as users interact with the app.',
+    activityClearedToast: 'Activity log cleared ✓',
+    activityWordExportedToast: 'Usage log downloaded as Word (.docx) ✓',
+    activityExcelExportedToast: 'Usage log downloaded as Excel (.xlsx) ✓',
+    activityConfirmClear: 'Permanently clear all stored activity logs? (Tip: download a Word doc backup first)',
+    activityCatAuth: 'Auth & Login',
+    activityCatRecitation: 'Recitation & Mushaf',
+    activityCatAttendance: 'Attendance',
+    activityCatExams: 'Exams',
+    activityCatManagement: 'Management',
+    activityCatSecurity: 'Security & Password',
+    activityCatData: 'Export / Import',
+    activityCatStudent: 'Student Activity',
+    activityCatGeneral: 'General',
     // Login & Accounts
     loginTitle: `Sign In to ${APP_CONFIG.brandEn} Circle Manager`,
     loginSubtitle: 'Sign in as Supervisor, Teacher, or Student to open your assigned Halaqah directly',

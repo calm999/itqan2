@@ -1631,3 +1631,112 @@ export function buildTeacherStudentsWordDocx({ title, subtitle, sheets, lang = '
   return buildWordDocx({ title, subtitle, tables, rtl: isAr });
 }
 
+function formatActivityRoleLabel(role, level, isAr) {
+  if (Number(level) === 0) return isAr ? 'مشرف أعلى / مطور (م0)' : 'Superior Admin (L0)';
+  if (role === 'supervisor') {
+    return Number(level) === 2
+      ? (isAr ? 'مشرف إقليمي (م2)' : 'Regional Supervisor (L2)')
+      : (isAr ? 'مشرف أعلى (م1)' : 'Top Supervisor (L1)');
+  }
+  if (role === 'teacher') return isAr ? 'معلم (م3)' : 'Teacher (L3)';
+  if (role === 'student') return isAr ? 'طالب (م4)' : 'Student (L4)';
+  return isAr ? 'زائر' : 'Guest';
+}
+
+function formatActivityCategoryLabel(cat, isAr) {
+  const mapAr = {
+    auth: 'دخول وخروج',
+    recitation: 'تسميع ومصحف',
+    attendance: 'الحضور والغياب',
+    exams: 'الاختبارات',
+    management: 'إدارة وتنسيق',
+    security: 'الأمان والرقم السري',
+    data: 'تصدير واستيراد',
+    student: 'نشاط الطالب',
+    general: 'عام',
+  };
+  const mapEn = {
+    auth: 'Auth & Login',
+    recitation: 'Recitation & Mushaf',
+    attendance: 'Attendance',
+    exams: 'Exams',
+    management: 'Management',
+    security: 'Security & Password',
+    data: 'Data Export/Import',
+    student: 'Student Activity',
+    general: 'General',
+  };
+  return (isAr ? mapAr[cat] : mapEn[cat]) || (isAr ? 'عام' : 'General');
+}
+
+function formatActivityTimestamp(iso) {
+  if (!iso) return '';
+  return String(iso).replace('T', ' ').slice(0, 19);
+}
+
+export function buildActivityLogSheets(logs = [], userSummary = [], lang = 'ar') {
+  const isAr = lang === 'ar';
+  const summaryRows = [
+    isAr
+      ? ['اسم المستخدم', 'الاسم', 'الفئة والمستوى', 'إجمالي العمليات', 'مرات الدخول', 'عمليات التسميع', 'تسجيل الحضور', 'آخر نشاط', 'آخر عملية']
+      : ['Username', 'Full Name', 'Role & Level', 'Total Actions', 'Logins', 'Recitations', 'Attendance', 'Last Activity', 'Last Action'],
+  ];
+
+  for (const u of userSummary || []) {
+    summaryRows.push([
+      u.username || '',
+      isAr ? (u.userNameAr || u.userNameEn || u.username) : (u.userNameEn || u.userNameAr || u.username),
+      formatActivityRoleLabel(u.role, u.level, isAr),
+      u.totalActions || 0,
+      u.loginsCount || 0,
+      u.recitationsCount || 0,
+      u.attendanceCount || 0,
+      formatActivityTimestamp(u.lastActivityAt),
+      isAr ? (u.lastActionAr || u.lastActionEn || '') : (u.lastActionEn || u.lastActionAr || ''),
+    ]);
+  }
+
+  const detailRows = [
+    isAr
+      ? ['التاريخ والوقت', 'اسم المستخدم', 'الاسم', 'الفئة', 'نوع النشاط', 'التفاصيل', 'العنصر المستهدف', 'الجهاز', 'الإصدار']
+      : ['Date & Time', 'Username', 'Full Name', 'Role', 'Category', 'Details', 'Target', 'Device', 'Version'],
+  ];
+
+  for (const log of logs || []) {
+    detailRows.push([
+      formatActivityTimestamp(log.timestamp),
+      log.username || '',
+      isAr ? (log.userNameAr || log.userNameEn || log.username) : (log.userNameEn || log.userNameAr || log.username),
+      formatActivityRoleLabel(log.role, log.level, isAr),
+      formatActivityCategoryLabel(log.category, isAr),
+      isAr ? (log.detailsAr || log.detailsEn || '') : (log.detailsEn || log.detailsAr || ''),
+      log.target || '',
+      log.device || '',
+      log.version || '',
+    ]);
+  }
+
+  return [
+    { name: isAr ? 'ملخص نشاط المستخدمين' : 'User Usage Summary', rows: summaryRows, rtl: isAr },
+    { name: isAr ? 'سجل الاستخدام التفصيلي' : 'Detailed Activity Log', rows: detailRows, rtl: isAr },
+  ];
+}
+
+export function buildActivityLogWorkbookXlsx(logs = [], userSummary = [], lang = 'ar') {
+  return buildWorkbookXlsx(buildActivityLogSheets(logs, userSummary, lang));
+}
+
+export function buildActivityLogWordDocx({ logs = [], userSummary = [], appBrand = 'إتقان', version = '', lang = 'ar' } = {}) {
+  const isAr = lang === 'ar';
+  const sheets = buildActivityLogSheets(logs, userSummary, lang);
+  const today = new Date().toISOString().slice(0, 10);
+  const title = isAr
+    ? `سجل استخدام ${appBrand} — مستند خاص بالمشرف الأعلى`
+    : `${appBrand} Usage Audit Log — Private Superior Document`;
+  const subtitle = isAr
+    ? `التاريخ: ${today} · إجمالي الأحداث: ${(logs || []).length} · المستخدمون النشطون: ${(userSummary || []).length}${version ? ` · الإصدار: ${version}` : ''}`
+    : `Date: ${today} · Total Events: ${(logs || []).length} · Active Users: ${(userSummary || []).length}${version ? ` · Version: ${version}` : ''}`;
+  return buildTeacherStudentsWordDocx({ title, subtitle, sheets, lang });
+}
+
+

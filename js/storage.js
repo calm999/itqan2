@@ -1,5 +1,5 @@
 // Offline-first storage layer: IndexedDB v2 primary with localStorage fallback + rolling 14-day snapshots + FileHandle store + sync outbox + 3-level auth + RBAC + CRUD + student Mushaf tracking
-import { APP_CONFIG } from './app-config.js?v=2.30';
+import { APP_CONFIG } from './app-config.js?v=2.31';
 
 const STORAGE_KEY = APP_CONFIG.storageKey;
 const DB_NAME = APP_CONFIG.dbName;
@@ -768,6 +768,7 @@ export function normalizeState(state) {
     ...(state.backupSettings && typeof state.backupSettings === 'object' ? state.backupSettings : {}),
   };
   state.backupLogs = Array.isArray(state.backupLogs) ? state.backupLogs : [];
+  state.activityLogs = Array.isArray(state.activityLogs) ? state.activityLogs.slice(0, 1000) : [];
   state.isDemoSeed = Boolean(state.isDemoSeed);
   state.updatedAt = state.updatedAt || state.lastSyncedAt || new Date().toISOString();
   state.revision = Number.isFinite(Number(state.revision)) ? Number(state.revision) : 1;
@@ -2189,4 +2190,121 @@ export function resetAllPasswordsExceptSuperior(state, newPassword = DEFAULT_USE
   }
   return { ok: true, count, newPassword: pwd };
 }
+
+// -------- Private User Activity Audit Log (Superior Admin Exclusive) --------
+
+export const MAX_ACTIVITY_LOGS = 1000;
+
+export function logUserActivity(
+  state,
+  {
+    actor = null,
+    action = 'general',
+    category = 'general',
+    detailsAr = '',
+    detailsEn = '',
+    target = '',
+    device = '',
+    version = '',
+    timestamp = '',
+  } = {}
+) {
+  if (!state) return null;
+  if (!Array.isArray(state.activityLogs)) state.activityLogs = [];
+
+  const nowIso = timestamp || new Date().toISOString();
+  const username = String(actor?.username || 'guest').trim();
+  const role = String(actor?.role || 'guest');
+  const level = Number.isFinite(Number(actor?.level))
+    ? Number(actor.level)
+    : role === 'teacher'
+      ? 3
+      : role === 'student'
+        ? 4
+        : -1;
+  const descAr = String(detailsAr || detailsEn || action);
+  const descEn = String(detailsEn || detailsAr || action);
+
+  // Deduplicate accidental rapid duplicate event within 3 seconds
+  const prev = state.activityLogs[0];
+  if (
+    prev &&
+    prev.username === username &&
+    prev.action === action &&
+    prev.detailsAr === descAr &&
+    Math.abs(new Date(nowIso).getTime() - new Date(prev.timestamp).getTime()) < 3000
+  ) {
+    return prev;
+  }
+
+  const entry = {
+    id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    timestamp: nowIso,
+    username,
+    userNameAr: String(actor?.nameAr || actor?.nameEn || username || 'مستخدم'),
+    userNameEn: String(actor?.nameEn || actor?.nameAr || username || 'User'),
+    role,
+    level,
+    action: String(action || 'general'),
+    category: String(category || 'general'),
+    detailsAr: descAr,
+    detailsEn: descEn,
+    target: String(target || ''),
+    device: String(device || ''),
+    version: String(version || ''),
+  };
+
+  state.activityLogs.unshift(entry);
+  if (state.activityLogs.length > MAX_ACTIVITY_LOGS) {
+    state.activityLogs.length = MAX_ACTIVITY_LOGS;
+  }
+  return entry;
+}
+
+export function clearActivityLogs(state, actor = null) {
+  if (!isSuperiorUser(actor)) {
+    return { ok: false, reason: 'forbidden' };
+  }
+  if (!state) return { ok: false, reason: 'invalid_state' };
+  const cleared = Array.isArray(state.activityLogs) ? state.activityLogs.length : 0;
+  state.activityLogs = [];
+  return { ok: true, cleared };
+}
+
+export function summarizeActivityByUser(logs = []) {
+  const map = new Map();
+  for (const log of logs || []) {
+    if (!log) continue;
+    const key = String(log.username || 'guest');
+    let rec = map.get(key);
+    if (!rec) {
+      rec = {
+        username: key,
+        userNameAr: log.userNameAr || key,
+        userNameEn: log.userNameEn || key,
+        role: log.role || 'guest',
+        level: Number.isFinite(Number(log.level)) ? Number(log.level) : -1,
+        totalActions: 0,
+        loginsCount: 0,
+        recitationsCount: 0,
+        attendanceCount: 0,
+        lastActivityAt: log.timestamp || '',
+        lastActionAr: log.detailsAr || '',
+        lastActionEn: log.detailsEn || '',
+      };
+      map.set(key, rec);
+    }
+    rec.totalActions += 1;
+    if (log.action === 'login') rec.loginsCount += 1;
+    if (log.category === 'recitation') rec.recitationsCount += 1;
+    if (log.category === 'attendance') rec.attendanceCount += 1;
+    if (log.timestamp && (!rec.lastActivityAt || log.timestamp > rec.lastActivityAt)) {
+      rec.lastActivityAt = log.timestamp;
+      rec.lastActionAr = log.detailsAr || '';
+      rec.lastActionEn = log.detailsEn || '';
+    }
+  }
+  return [...map.values()].sort((a, b) => String(b.lastActivityAt || '').localeCompare(String(a.lastActivityAt || '')));
+}
+
 

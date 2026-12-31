@@ -59,12 +59,17 @@ import {
   recordStudentMushafMistakes,
   clearStudentMushafMistake,
   getStudentMistakePages,
+  logUserActivity,
+  clearActivityLogs,
+  summarizeActivityByUser,
 } from '../js/storage.js';
 import {
   STAGES,
   normalizeStage,
   buildTemplateWorkbookXlsx,
   buildFullWorkbookXlsx,
+  buildActivityLogWordDocx,
+  buildActivityLogWorkbookXlsx,
   parseImportFile,
   importWorkbookToState,
 } from '../js/excel-io.js';
@@ -979,3 +984,88 @@ test('Default passwords are 1255 except ahmad999 (999) and password reset helper
   assert.ok(authenticateUser(state, 'omar', '1255'));
   assert.ok(authenticateUser(state, 'ahmad999', '999'));
 });
+
+test('Private Superior Admin Activity Log records usage, aggregates per user, enforces RBAC, and exports Word/Excel docs', () => {
+  const state = createSeedState();
+  const ahmad = authenticateUser(state, 'ahmad999', '999');
+  const ali522 = authenticateUser(state, 'Ali522', '1255');
+  const t1 = authenticateUser(state, 'abdullah', '1255');
+
+  const e1 = logUserActivity(state, {
+    actor: t1,
+    action: 'login',
+    category: 'auth',
+    detailsAr: 'تسجيل دخول المعلم',
+    detailsEn: 'Teacher logged in',
+    device: 'Mobile · iOS/Safari',
+    version: 'V2.31',
+    timestamp: '2026-12-31T08:00:00.000Z',
+  });
+  assert.ok(e1);
+  // Rapid duplicate within 3s should be deduplicated
+  const dup = logUserActivity(state, {
+    actor: t1,
+    action: 'login',
+    category: 'auth',
+    detailsAr: 'تسجيل دخول المعلم',
+    detailsEn: 'Teacher logged in',
+    timestamp: '2026-12-31T08:00:01.000Z',
+  });
+  assert.equal(dup.id, e1.id);
+  assert.equal(state.activityLogs.length, 1);
+
+  logUserActivity(state, {
+    actor: t1,
+    action: 'recitation',
+    category: 'recitation',
+    detailsAr: 'تسجيل تسميع للطالب عمر',
+    detailsEn: 'Logged recitation for Omar',
+    timestamp: '2026-12-31T08:05:00.000Z',
+  });
+  logUserActivity(state, {
+    actor: ali522,
+    action: 'login',
+    category: 'auth',
+    detailsAr: 'تسجيل دخول المشرف',
+    detailsEn: 'Supervisor logged in',
+    timestamp: '2026-12-31T08:10:00.000Z',
+  });
+  assert.equal(state.activityLogs.length, 3);
+
+  const summary = summarizeActivityByUser(state.activityLogs);
+  assert.equal(summary.length, 2);
+  assert.equal(summary[0].username, 'Ali522'); // most recent activity first
+  const teacherSum = summary.find((u) => u.username === 'abdullah');
+  assert.equal(teacherSum.totalActions, 2);
+  assert.equal(teacherSum.loginsCount, 1);
+  assert.equal(teacherSum.recitationsCount, 1);
+
+  // Word (.docx) & Excel (.xlsx) private documents produce valid PK-ZIP OOXML
+  const docxBytes = buildActivityLogWordDocx({
+    logs: state.activityLogs,
+    userSummary: summary,
+    appBrand: 'إتقان 2',
+    version: 'V2.31',
+    lang: 'ar',
+  });
+  assert.equal(docxBytes[0], 0x50); // 'P'
+  assert.equal(docxBytes[1], 0x4b); // 'K'
+  assert.ok(docxBytes.length > 1000);
+
+  const xlsxBytes = buildActivityLogWorkbookXlsx(state.activityLogs, summary, 'ar');
+  assert.equal(xlsxBytes[0], 0x50);
+  assert.equal(xlsxBytes[1], 0x4b);
+  assert.ok(xlsxBytes.length > 1000);
+
+  // RBAC: non-superior users cannot clear activity logs
+  assert.equal(clearActivityLogs(state, t1).ok, false);
+  assert.equal(clearActivityLogs(state, ali522).ok, false);
+  assert.equal(state.activityLogs.length, 3);
+
+  // Superior admin (ahmad999) can clear cleanly
+  const cleared = clearActivityLogs(state, ahmad);
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.cleared, 3);
+  assert.equal(state.activityLogs.length, 0);
+});
+

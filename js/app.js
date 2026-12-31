@@ -1,4 +1,4 @@
-import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.30';
+import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.31';
 import {
   MISTAKE_WEIGHTS,
   calcWeightedMistakes,
@@ -11,8 +11,8 @@ import {
   encodeParentSnapshot,
   decodeParentSnapshot,
   getMasteryBand,
-} from './analytics.js?v=2.30';
-import { t, formatDate } from './i18n.js?v=2.30';
+} from './analytics.js?v=2.31';
+import { t, formatDate } from './i18n.js?v=2.31';
 import {
   DEFAULT_USER_PASSWORD,
   REGIONS,
@@ -77,7 +77,10 @@ import {
   saveDbFileHandle,
   loadDbFileHandle,
   clearDbFileHandle,
-} from './storage.js?v=2.30';
+  logUserActivity,
+  clearActivityLogs,
+  summarizeActivityByUser,
+} from './storage.js?v=2.31';
 import {
   STAGES,
   getStageLabel,
@@ -86,11 +89,13 @@ import {
   buildFullSheets,
   buildTeacherStudentSheets,
   buildTeacherStudentsWordDocx,
+  buildActivityLogWorkbookXlsx,
+  buildActivityLogWordDocx,
   parseImportFile,
   importWorkbookToState,
   rowsToTsv,
   bytesToBase64,
-} from './excel-io.js?v=2.30';
+} from './excel-io.js?v=2.31';
 import {
   EXPECTED_QURAN_SHA256,
   QURAN_RECITERS,
@@ -106,7 +111,7 @@ import {
   estimateAyahAtProgress,
   estimateProgressForAyah,
   getNextAyahInMushaf,
-} from './mushaf.js?v=2.30';
+} from './mushaf.js?v=2.31';
 import {
   SUPABASE_SETUP_SQL,
   loadCloudConfig,
@@ -115,7 +120,7 @@ import {
   encodeCloudSyncLink,
   decodeCloudSyncToken,
   createCloudSyncController,
-} from './cloud-sync.js?v=2.30';
+} from './cloud-sync.js?v=2.31';
 import {
   GITHUB_BACKUP_WORKFLOW_YAML,
   getLocalTodayDateStr,
@@ -135,17 +140,17 @@ import {
   buildDailyBackupEmailSummary,
   sendBackupViaWebhookOrEmailJS,
   recordBackupLog,
-} from './backup.js?v=2.30';
+} from './backup.js?v=2.31';
 import {
   normalizeQuranWord,
   buildPageWordStream,
   alignRecitationToPage,
   isSpeechRecognitionSupported,
   createSpeechListener,
-} from './recitation-listener.js?v=2.30';
-import { APP_CONFIG } from './app-config.js?v=2.30';
+} from './recitation-listener.js?v=2.31';
+import { APP_CONFIG } from './app-config.js?v=2.31';
 
-const APP_VERSION = 'V2.30';
+const APP_VERSION = 'V2.31';
 const AUTH_KEY = APP_CONFIG.authKey;
 const IS_LOCAL_HOST = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
 const THEME_LIST = [
@@ -211,10 +216,13 @@ const ui = {
   supervisorSearch: '',
   studentSubTab: 'assistant', // 'assistant' | 'mushaf' | 'map' | 'record' | 'parent'
   studentShowMushafSearch: false,
-  adminSubTab: 'users', // 'users' | 'colors' | 'dev'
+  adminSubTab: 'users', // 'users' | 'colors' | 'activity' | 'dev'
   adminShowUserDetails: false,
   adminCatFilter: 'all',
   adminUserSearch: '',
+  activityUserFilter: 'all',
+  activityCategoryFilter: 'all',
+  activitySearch: '',
   parentShowRecitations: false,
   studentRecordTab: 'overview', // 'overview' | 'sessions' | 'mistakes' | 'exams'
   studentRecordShowLogin: false,
@@ -493,6 +501,39 @@ async function saveState(nextState) {
     }
   }
   updateDbSavedPill('saved');
+}
+
+function detectDeviceLabel() {
+  const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
+  const isIos = /iPhone|iPad|iPod/i.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const isMobile = isIos || isAndroid || /Mobile/i.test(ua) || (typeof window !== 'undefined' && window.innerWidth <= 768);
+  const browser = /Edg\//i.test(ua)
+    ? 'Edge'
+    : /Chrome\//i.test(ua)
+      ? 'Chrome'
+      : /Safari\//i.test(ua)
+        ? 'Safari'
+        : /Firefox\//i.test(ua)
+          ? 'Firefox'
+          : 'Web';
+  if (isIos) return `Mobile · iOS/${browser}`;
+  if (isAndroid) return `Mobile · Android/${browser}`;
+  return `${isMobile ? 'Mobile' : 'Desktop'} · ${browser}`;
+}
+
+function recordActivity(action, category, detailsAr, detailsEn = '', { target = '', actor = null } = {}) {
+  if (!state) return null;
+  return logUserActivity(state, {
+    actor: actor || ui.authUser,
+    action,
+    category,
+    detailsAr,
+    detailsEn: detailsEn || detailsAr,
+    target,
+    device: detectDeviceLabel(),
+    version: APP_VERSION,
+  });
 }
 
 function isOffline() {
@@ -3754,6 +3795,191 @@ function renderSupervisorView() {
   `;
 }
 
+// ---------------- PRIVATE SUPERIOR ADMIN ACTIVITY LOG (ahmad999 ONLY) ----------------
+
+function getActivityCategoryMeta(cat) {
+  const map = {
+    auth: { key: 'activityCatAuth', icon: '🔐', color: '#0f6e56', bg: '#e6f5ef' },
+    recitation: { key: 'activityCatRecitation', icon: '📖', color: '#1d4ed8', bg: '#eff6ff' },
+    attendance: { key: 'activityCatAttendance', icon: '✅', color: '#047857', bg: '#ecfdf5' },
+    exams: { key: 'activityCatExams', icon: '🏅', color: '#b45309', bg: '#fffbeb' },
+    management: { key: 'activityCatManagement', icon: '🏛️', color: '#6d28d9', bg: '#f5f3ff' },
+    security: { key: 'activityCatSecurity', icon: '🔑', color: '#be123c', bg: '#fff1f2' },
+    data: { key: 'activityCatData', icon: '📦', color: '#0e7490', bg: '#ecfeff' },
+    student: { key: 'activityCatStudent', icon: '🎧', color: '#4338ca', bg: '#eef2ff' },
+    general: { key: 'activityCatGeneral', icon: '•', color: '#475569', bg: '#f1f5f9' },
+  };
+  return map[cat] || map.general;
+}
+
+function formatActivityTimeShort(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16).replace('T', ' ');
+    return d.toLocaleString(ui.lang === 'ar' ? 'ar-SA' : 'en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return String(iso).slice(0, 16).replace('T', ' ');
+  }
+}
+
+function renderActivityLogSubtab() {
+  if (!isSuperiorUser(ui.authUser)) {
+    return `<div class="card"><p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'devAccessDeniedToast'))}</p></div>`;
+  }
+  const allLogs = Array.isArray(state.activityLogs) ? state.activityLogs : [];
+  const userSummary = summarizeActivityByUser(allLogs);
+  const todayStr = todayIso();
+  const todayCount = allLogs.filter((l) => String(l.timestamp || '').startsWith(todayStr)).length;
+  const loginsCount = allLogs.filter((l) => l.action === 'login').length;
+
+  const q = String(ui.activitySearch || '').trim().toLowerCase();
+  const filtered = allLogs.filter((l) => {
+    if (ui.activityUserFilter !== 'all' && l.username !== ui.activityUserFilter) return false;
+    if (ui.activityCategoryFilter !== 'all' && l.category !== ui.activityCategoryFilter) return false;
+    if (q) {
+      const hay = `${l.username} ${l.userNameAr} ${l.userNameEn} ${l.detailsAr} ${l.detailsEn} ${l.target} ${l.device}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const shownLogs = filtered.slice(0, 150);
+  const categories = ['auth', 'recitation', 'attendance', 'exams', 'management', 'security', 'data', 'student'];
+
+  return `
+    <div class="stack-md" id="superior-activity-log-panel">
+      <div class="card" style="padding: 14px 16px;">
+        <div class="row-between" style="flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+          <div>
+            <h2 class="card-title" style="font-size:15.5px;">${escapeHtml(t(ui.lang, 'activityLogTitle'))}</h2>
+            <p class="muted" style="margin:4px 0 0; font-size:12px;">${escapeHtml(t(ui.lang, 'activityLogSubtitle'))}</p>
+          </div>
+          ${renderUserCategoryBadge('superior')}
+        </div>
+
+        <div class="kpi-strip-compact" style="margin:10px 0 12px;">
+          <div class="kpi-mini">
+            <span class="kpi-mini-lbl">${escapeHtml(t(ui.lang, 'activityTotalEvents'))}</span>
+            <span class="kpi-mini-val">${allLogs.length}</span>
+          </div>
+          <div class="kpi-mini">
+            <span class="kpi-mini-lbl">${escapeHtml(t(ui.lang, 'activityActiveUsers'))}</span>
+            <span class="kpi-mini-val" style="color:var(--primary);">${userSummary.length}</span>
+          </div>
+          <div class="kpi-mini">
+            <span class="kpi-mini-lbl">${escapeHtml(t(ui.lang, 'activityTodayEvents'))}</span>
+            <span class="kpi-mini-val">${todayCount}</span>
+          </div>
+          <div class="kpi-mini">
+            <span class="kpi-mini-lbl">${escapeHtml(t(ui.lang, 'activityLoginsCount'))}</span>
+            <span class="kpi-mini-val">${loginsCount}</span>
+          </div>
+        </div>
+
+        <div class="row-wrap" style="gap:6px;">
+          <button type="button" class="btn btn-primary btn-sm" id="export-activity-word-btn">${escapeHtml(t(ui.lang, 'activityExportWordBtn'))}</button>
+          <button type="button" class="btn btn-gold btn-sm" id="export-activity-excel-btn">${escapeHtml(t(ui.lang, 'activityExportExcelBtn'))}</button>
+          <button type="button" class="btn btn-sm" id="email-activity-log-btn">${escapeHtml(t(ui.lang, 'activityEmailBtn'))}</button>
+          <button type="button" class="btn-danger-ghost" id="clear-activity-log-btn">${escapeHtml(t(ui.lang, 'activityClearBtn'))}</button>
+        </div>
+      </div>
+
+      ${
+        userSummary.length > 0
+          ? `<div class="card" style="padding: 12px 14px;">
+               <div class="card-header" style="margin-bottom:8px;">
+                 <h3 class="card-title" style="font-size:14px;">👥 ${escapeHtml(t(ui.lang, 'activityPerUserTitle'))} (${userSummary.length})</h3>
+               </div>
+               <div class="app-pill-strip">
+                 <button type="button" class="btn btn-sm ${ui.activityUserFilter === 'all' ? 'btn-primary' : ''}" data-activity-pick-user="all">
+                   ${escapeHtml(t(ui.lang, 'activityAllUsersOpt'))} (${allLogs.length})
+                 </button>
+                 ${userSummary
+                   .map((u) => {
+                     const active = ui.activityUserFilter === u.username;
+                     const disp = ui.lang === 'ar' ? (u.userNameAr || u.username) : (u.userNameEn || u.username);
+                     return `<button type="button" class="btn btn-sm ${active ? 'btn-primary' : ''}" data-activity-pick-user="${escapeHtml(u.username)}">
+                       ${escapeHtml(disp)} <span dir="ltr" style="opacity:0.8;">(@${escapeHtml(u.username)} · ${u.totalActions})</span>
+                     </button>`;
+                   })
+                   .join('')}
+               </div>
+             </div>`
+          : ''
+      }
+
+      <div class="card" style="padding: 12px 14px;">
+        <div class="stack-sm" style="margin-bottom:10px;">
+          <input type="search" id="activity-search-input" class="app-search-input" placeholder="🔍 ${escapeHtml(t(ui.lang, 'activitySearchPlaceholder'))}" value="${escapeHtml(ui.activitySearch || '')}" />
+          <div class="row-wrap" style="gap:6px;">
+            <select id="activity-user-filter" class="select" style="width:auto; min-height:36px; font-size:12.5px; padding:6px 10px;">
+              <option value="all">${escapeHtml(t(ui.lang, 'activityAllUsersOpt'))}</option>
+              ${userSummary
+                .map(
+                  (u) =>
+                    `<option value="${escapeHtml(u.username)}" ${ui.activityUserFilter === u.username ? 'selected' : ''}>${escapeHtml(ui.lang === 'ar' ? u.userNameAr : u.userNameEn)} (@${escapeHtml(u.username)})</option>`
+                )
+                .join('')}
+            </select>
+            <select id="activity-category-filter" class="select" style="width:auto; min-height:36px; font-size:12.5px; padding:6px 10px;">
+              <option value="all">${escapeHtml(t(ui.lang, 'activityAllCategoriesOpt'))}</option>
+              ${categories
+                .map((c) => {
+                  const meta = getActivityCategoryMeta(c);
+                  return `<option value="${c}" ${ui.activityCategoryFilter === c ? 'selected' : ''}>${meta.icon} ${escapeHtml(t(ui.lang, meta.key))}</option>`;
+                })
+                .join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="card-header" style="margin-bottom:8px;">
+          <h3 class="card-title" style="font-size:14px;">📋 ${escapeHtml(t(ui.lang, 'activityRecentEventsTitle'))} (${filtered.length})</h3>
+        </div>
+
+        ${
+          shownLogs.length === 0
+            ? `<p class="muted" style="margin:6px 0 0; font-size:13px;">${escapeHtml(t(ui.lang, 'activityEmptyState'))}</p>`
+            : `<div class="stack-sm">
+                ${shownLogs
+                  .map((log) => {
+                    const meta = getActivityCategoryMeta(log.category);
+                    const dispName = ui.lang === 'ar' ? (log.userNameAr || log.username) : (log.userNameEn || log.username);
+                    const details = ui.lang === 'ar' ? (log.detailsAr || log.detailsEn) : (log.detailsEn || log.detailsAr);
+                    return `
+                      <div class="list-row-card" style="padding:10px 12px; align-items:flex-start; gap:8px;">
+                        <div style="min-width:0; flex:1;">
+                          <div class="row-wrap" style="gap:6px; align-items:center; margin-bottom:4px;">
+                            <span style="display:inline-flex; align-items:center; gap:4px; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; color:${meta.color}; background:${meta.bg};">
+                              ${meta.icon} ${escapeHtml(t(ui.lang, meta.key))}
+                            </span>
+                            <strong style="font-size:13px;">${escapeHtml(dispName)}</strong>
+                            <span class="muted" dir="ltr" style="font-size:11.5px; font-family:monospace;">@${escapeHtml(log.username)}</span>
+                          </div>
+                          <div style="font-size:13px; line-height:1.45;">${escapeHtml(details)}</div>
+                          <div class="muted" style="font-size:11px; margin-top:4px; display:flex; flex-wrap:wrap; gap:8px;">
+                            <span>🕒 ${escapeHtml(formatActivityTimeShort(log.timestamp))}</span>
+                            ${log.device ? `<span dir="ltr">📱 ${escapeHtml(log.device)}</span>` : ''}
+                            ${log.version ? `<span dir="ltr">[${escapeHtml(log.version)}]</span>` : ''}
+                          </div>
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>`
+        }
+      </div>
+    </div>
+  `;
+}
+
 // ---------------- ADMIN USERS, ROLES, PERMISSIONS & CATEGORY COLORS CONTROL CENTER ----------------
 
 function renderAdminUsersView() {
@@ -3777,9 +4003,10 @@ function renderAdminUsersView() {
   });
 
   const activeAdminTab =
-    ui.adminSubTab === 'dev' && !isSupActor
+    (ui.adminSubTab === 'dev' || ui.adminSubTab === 'activity') && !isSupActor
       ? 'users'
       : ui.adminSubTab || 'users';
+  const activityCount = Array.isArray(state.activityLogs) ? state.activityLogs.length : 0;
 
   return `
     <section class="stack-md">
@@ -3806,7 +4033,11 @@ function renderAdminUsersView() {
         </button>
         ${
           isSupActor
-            ? `<button type="button" class="app-seg-tab ${activeAdminTab === 'dev' ? 'active' : ''}" data-admin-subtab="dev">
+            ? `<button type="button" class="app-seg-tab ${activeAdminTab === 'activity' ? 'active' : ''}" data-admin-subtab="activity">
+                 <span>📜 ${escapeHtml(t(ui.lang, 'tabActivityLog'))}</span>
+                 <span class="app-seg-badge">${activityCount}</span>
+               </button>
+               <button type="button" class="app-seg-tab ${activeAdminTab === 'dev' ? 'active' : ''}" data-admin-subtab="dev">
                  <span>💻 ${escapeHtml(t(ui.lang, 'tabDevPortal'))}</span>
                </button>`
             : ''
@@ -3965,8 +4196,10 @@ function renderAdminUsersView() {
           }).join('')}
         </div>
       </form>`
-            : isSupActor
-              ? `
+            : activeAdminTab === 'activity' && isSupActor
+              ? renderActivityLogSubtab()
+              : isSupActor
+                ? `
       <!-- SUBTAB 3: EXCLUSIVE DEVELOPER PORTAL (SUPERIOR ONLY) -->
       <div class="card dev-portal-card" id="superior-dev-portal">
         <div class="card-header" style="margin-bottom: 10px;">
@@ -5918,6 +6151,8 @@ function exportFullExcel() {
   const sheets = buildFullSheets(state, summary, getCircle, getTeacherName, getSurahName, ui.lang);
   const bytes = buildWorkbookXlsx(sheets);
   triggerDownload(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `itqan-halaqah-${todayIso()}.xlsx`, { bytes, sheets });
+  recordActivity('export_excel', 'data', 'تصدير بيانات الحلقات الشاملة (Excel)', 'Exported full Halaqah workbook (Excel)');
+  saveState(state);
 }
 
 function exportFullWord() {
@@ -5934,6 +6169,8 @@ function exportFullWord() {
     `itqan-students-${todayIso()}.docx`,
     { bytes, sheets: sheets.slice(2, 5) }
   );
+  recordActivity('export_word', 'data', 'تصدير تقرير الحلقات الشامل (Word)', 'Exported full Halaqah report (Word)');
+  saveState(state);
 }
 
 function exportTeacherStudentsExcel() {
@@ -5945,6 +6182,8 @@ function exportTeacherStudentsExcel() {
     `itqan-my-students-${todayIso()}.xlsx`,
     { bytes, sheets }
   );
+  recordActivity('export_teacher_excel', 'data', 'تصدير بيانات طلاب الحلقة (Excel)', 'Exported circle students (Excel)');
+  saveState(state);
 }
 
 function exportTeacherStudentsWord() {
@@ -5962,6 +6201,8 @@ function exportTeacherStudentsWord() {
     `itqan-my-students-${todayIso()}.docx`,
     { bytes, sheets }
   );
+  recordActivity('export_teacher_word', 'data', `تصدير بيانات طلاب الحلقة (Word): ${circleLabel}`, `Exported circle students (Word): ${circleLabel}`);
+  saveState(state);
 }
 
 function exportFullBackupJson() {
@@ -5985,6 +6226,90 @@ function exportArchiveJson() {
   const json = JSON.stringify({ exportedAt: new Date().toISOString(), archivedStudents: state.archivedStudents || [] }, null, 2);
   const bytes = new TextEncoder().encode(json);
   triggerDownload(new Blob([bytes], { type: 'application/json;charset=utf-8;' }), `itqan-archive-${todayIso()}.json`, { bytes, rawText: json });
+}
+
+function getFilteredActivityLogsForExport() {
+  const allLogs = Array.isArray(state.activityLogs) ? state.activityLogs : [];
+  const q = String(ui.activitySearch || '').trim().toLowerCase();
+  return allLogs.filter((l) => {
+    if (ui.activityUserFilter !== 'all' && l.username !== ui.activityUserFilter) return false;
+    if (ui.activityCategoryFilter !== 'all' && l.category !== ui.activityCategoryFilter) return false;
+    if (q) {
+      const hay = `${l.username} ${l.userNameAr} ${l.userNameEn} ${l.detailsAr} ${l.detailsEn} ${l.target} ${l.device}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function exportActivityLogWord() {
+  if (!isSuperiorUser(ui.authUser)) {
+    showToast(t(ui.lang, 'devAccessDeniedToast'));
+    return;
+  }
+  const logs = getFilteredActivityLogsForExport();
+  const userSummary = summarizeActivityByUser(logs);
+  const bytes = buildActivityLogWordDocx({
+    logs,
+    userSummary,
+    appBrand: ui.lang === 'ar' ? APP_CONFIG.brandAr : APP_CONFIG.brandEn,
+    version: APP_VERSION,
+    lang: ui.lang,
+  });
+  triggerDownload(
+    new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }),
+    `itqan-activity-log-${todayIso()}.docx`,
+    { bytes }
+  );
+  showToast(t(ui.lang, 'activityWordExportedToast'));
+}
+
+function exportActivityLogExcel() {
+  if (!isSuperiorUser(ui.authUser)) {
+    showToast(t(ui.lang, 'devAccessDeniedToast'));
+    return;
+  }
+  const logs = getFilteredActivityLogsForExport();
+  const userSummary = summarizeActivityByUser(logs);
+  const bytes = buildActivityLogWorkbookXlsx(logs, userSummary, ui.lang);
+  triggerDownload(
+    new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    `itqan-activity-log-${todayIso()}.xlsx`,
+    { bytes }
+  );
+  showToast(t(ui.lang, 'activityExcelExportedToast'));
+}
+
+function emailActivityLogSummary() {
+  if (!isSuperiorUser(ui.authUser)) {
+    showToast(t(ui.lang, 'devAccessDeniedToast'));
+    return;
+  }
+  const logs = getFilteredActivityLogsForExport();
+  const userSummary = summarizeActivityByUser(logs);
+  const recipient = state.backupSettings?.recipientEmail || 'c.ahmad2030@gmail.com';
+  const isAr = ui.lang === 'ar';
+  const subj = isAr
+    ? `سجل استخدام ${APP_CONFIG.brandAr} [${APP_VERSION}] — ${todayIso()}`
+    : `${APP_CONFIG.brandEn} Usage Audit Log [${APP_VERSION}] — ${todayIso()}`;
+  const lines = [
+    isAr
+      ? `سجل استخدام منصة ${APP_CONFIG.brandAr} (${todayIso()}) — إجمالي الأحداث: ${logs.length} | المستخدمون النشطون: ${userSummary.length}`
+      : `${APP_CONFIG.brandEn} Activity Log (${todayIso()}) — Total Events: ${logs.length} | Active Users: ${userSummary.length}`,
+    '',
+    isAr ? '— ملخص المستخدمين —' : '— User Summary —',
+    ...userSummary.slice(0, 20).map((u) =>
+      isAr
+        ? `• ${u.userNameAr} (@${u.username}): ${u.totalActions} عملية (دخول: ${u.loginsCount}، تسميع: ${u.recitationsCount}، حضور: ${u.attendanceCount}) — آخر نشاط: ${String(u.lastActivityAt || '').replace('T', ' ').slice(0, 16)}`
+        : `• ${u.userNameEn} (@${u.username}): ${u.totalActions} actions (logins: ${u.loginsCount}, recitations: ${u.recitationsCount}, attendance: ${u.attendanceCount}) — last: ${String(u.lastActivityAt || '').replace('T', ' ').slice(0, 16)}`
+    ),
+    '',
+    isAr ? '— آخر 15 عملية —' : '— Latest 15 Events —',
+    ...logs.slice(0, 15).map((l) =>
+      `• [${String(l.timestamp || '').replace('T', ' ').slice(0, 16)}] @${l.username}: ${isAr ? l.detailsAr : l.detailsEn}`
+    ),
+  ];
+  window.location.href = buildMailtoUrl(recipient, subj, lines.join('\n'));
 }
 
 function bindEvents() {
@@ -6029,12 +6354,23 @@ function bindEvents() {
     });
   });
 
-  document.getElementById('login-form')?.addEventListener('submit', (e) => {
+  document.getElementById('login-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const u = document.getElementById('login-username')?.value || '';
     const p = document.getElementById('login-password')?.value || '';
     const user = authenticateUser(state, u, p);
     if (!user) {
+      const attempted = String(u || '').trim();
+      if (attempted) {
+        recordActivity(
+          'login_failed',
+          'auth',
+          `محاولة دخول غير ناجحة لاسم المستخدم (${attempted})`,
+          `Failed login attempt for username (${attempted})`,
+          { actor: { username: attempted, nameAr: attempted, nameEn: attempted, role: 'guest', level: -1 }, target: attempted }
+        );
+        saveState(state);
+      }
       ui.loginError = t(ui.lang, 'loginError');
       render();
       return;
@@ -6047,10 +6383,29 @@ function bindEvents() {
     ui.studentSubTab = 'assistant';
     ui.role = user.role === 'supervisor' ? 'supervisor' : user.role === 'teacher' ? 'teacher' : 'student';
     try { localStorage.setItem(AUTH_KEY, JSON.stringify(user)); } catch {}
+    recordActivity(
+      'login',
+      'auth',
+      `تسجيل دخول إلى المنصة (${user.nameAr || user.username})`,
+      `Signed in to platform (${user.nameEn || user.username})`,
+      { actor: user, target: user.username }
+    );
+    await saveState(state);
     render();
   });
 
-  document.getElementById('logout-btn')?.addEventListener('click', () => {
+  document.getElementById('logout-btn')?.addEventListener('click', async () => {
+    const prevUser = ui.authUser;
+    if (prevUser) {
+      recordActivity(
+        'logout',
+        'auth',
+        `تسجيل خروج من المنصة (${prevUser.nameAr || prevUser.username})`,
+        `Signed out of platform (${prevUser.nameEn || prevUser.username})`,
+        { actor: prevUser, target: prevUser.username }
+      );
+      await saveState(state);
+    }
     ui.authUser = null;
     ui.loginError = '';
     try { localStorage.removeItem(AUTH_KEY); } catch {}
@@ -6149,6 +6504,7 @@ function bindEvents() {
     }
     const res = resetUserPassword(state, ui.authUser.role, ui.authUser.id, next, ui.authUser);
     if (!res.ok) return;
+    recordActivity('password_change', 'security', 'تغيير الرقم السري الشخصي', 'Changed own password', { target: ui.authUser.username });
     await saveState(state);
     ui.modal = null;
     showToast(t(ui.lang, 'myPasswordChangedToast'));
@@ -6180,11 +6536,13 @@ function bindEvents() {
     const role = e.currentTarget.dataset.role;
     const id = e.currentTarget.dataset.id;
     const targetName = ui.modal?.name || ui.modal?.username || '';
+    const targetUser = ui.modal?.username || id;
     const res = resetUserPassword(state, role, id, DEFAULT_USER_PASSWORD, ui.authUser);
     if (!res.ok) {
       showToast(t(ui.lang, 'devAccessDeniedToast'));
       return;
     }
+    recordActivity('password_reset', 'security', `إعادة الرقم السري إلى الافتراضي (${DEFAULT_USER_PASSWORD}) للمستخدم: ${targetName}`, `Reset password to default (${DEFAULT_USER_PASSWORD}) for ${targetName}`, { target: targetUser });
     await saveState(state);
     ui.modal = null;
     showToast(t(ui.lang, 'passwordResetToast', { name: targetName, pwd: DEFAULT_USER_PASSWORD }));
@@ -6199,11 +6557,13 @@ function bindEvents() {
     const newPwd = (document.getElementById('reset-pass-custom-input')?.value || '').trim();
     if (!newPwd) return;
     const targetName = ui.modal?.name || ui.modal?.username || '';
+    const targetUser = ui.modal?.username || id;
     const res = resetUserPassword(state, role, id, newPwd, ui.authUser);
     if (!res.ok) {
       showToast(t(ui.lang, 'devAccessDeniedToast'));
       return;
     }
+    recordActivity('password_reset', 'security', `تعديل الرقم السري للمستخدم: ${targetName}`, `Updated custom password for ${targetName}`, { target: targetUser });
     await saveState(state);
     ui.modal = null;
     showToast(t(ui.lang, 'passwordResetToast', { name: targetName, pwd: newPwd }));
@@ -6217,6 +6577,7 @@ function bindEvents() {
       showToast(t(ui.lang, 'devAccessDeniedToast'));
       return;
     }
+    recordActivity('password_reset_all', 'security', `توحيد الرقم السري إلى (${DEFAULT_USER_PASSWORD}) لعدد ${res.count} مستخدم`, `Unified password to (${DEFAULT_USER_PASSWORD}) for ${res.count} users`, { target: 'all' });
     await saveState(state);
     showToast(t(ui.lang, 'resetAllPasswordsToast', { count: res.count }));
     render();
@@ -6875,6 +7236,10 @@ function bindEvents() {
       const syncStatus = isOffline() ? 'queued' : 'synced';
       if (existing) { existing.status = next; existing.syncStatus = syncStatus; if (syncStatus === 'queued') enqueueOfflineAction(state, 'ATTENDANCE', existing); }
       else { const rec = { id: `att_${studentId}_${Date.now()}`, studentId, date: today, status: next, syncStatus }; state.attendance.unshift(rec); if (syncStatus === 'queued') enqueueOfflineAction(state, 'ATTENDANCE', rec); }
+      const attSt = state.students.find((x) => x.id === studentId);
+      const stAr = attSt?.nameAr || studentId;
+      const stEn = attSt?.nameEn || studentId;
+      recordActivity('attendance', 'attendance', `تحديث حضور الطالب (${stAr}): ${t('ar', `att.${next}`)}`, `Updated attendance for ${stEn}: ${next}`, { target: stAr });
       await saveState(state); render();
     });
   });
@@ -6887,6 +7252,7 @@ function bindEvents() {
       if (existing) { existing.status = 'present'; existing.syncStatus = syncStatus; }
       else { const rec = { id: `att_${st.id}_${Date.now()}`, studentId: st.id, date: today, status: 'present', syncStatus }; state.attendance.unshift(rec); if (syncStatus === 'queued') enqueueOfflineAction(state, 'ATTENDANCE', rec); }
     }
+    recordActivity('attendance_bulk', 'attendance', `تحضير جميع الطلاب (${editableStudents.length} طالب) ليوم ${today}`, `Marked all ${editableStudents.length} students present (${today})`, { target: `${editableStudents.length}` });
     await saveState(state); showToast(t(ui.lang, 'attendanceSavedToast')); render();
   });
 
@@ -7137,6 +7503,15 @@ function bindEvents() {
       if (offline) enqueueOfflineAction(state, 'ADD_SESSION', revSession);
     }
 
+    const stLabelAr = targetSt?.nameAr || targetStudentId;
+    const stLabelEn = targetSt?.nameEn || targetStudentId;
+    recordActivity(
+      'simple_recitation',
+      'recitation',
+      `تسجيل تسميع${hasReview ? ' ومراجعة' : ''} (الواجهة البسيطة) للطالب: ${stLabelAr}`,
+      `Logged simple-mode recitation${hasReview ? ' & review' : ''} for ${stLabelEn}`,
+      { target: stLabelAr }
+    );
     await saveState(state);
     ui.simpleForm.openStudentId = '';
     showToast(
@@ -7342,6 +7717,17 @@ function bindEvents() {
       }
     }
 
+    const advStAr = targetSt?.nameAr || newSession.studentId;
+    const advStEn = targetSt?.nameEn || newSession.studentId;
+    const advSurahAr = getSurahByNum(newSession.surahNum)?.nameAr || `#${newSession.surahNum}`;
+    const advSurahEn = getSurahByNum(newSession.surahNum)?.nameEn || `#${newSession.surahNum}`;
+    recordActivity(
+      'recitation',
+      'recitation',
+      `تسجيل تسميع للطالب (${advStAr}): سورة ${advSurahAr} (${newSession.startAyah}–${newSession.endAyah}) · ${newSession.pagesRecited} ص`,
+      `Logged recitation for ${advStEn}: ${advSurahEn} (${newSession.startAyah}-${newSession.endAyah}) · ${newSession.pagesRecited}p`,
+      { target: advStAr }
+    );
     await saveState(state);
     ui.logger.mistakes = { memoryGap: 0, linkage: 0, tajweed: 0, selfCorrection: 0 };
     ui.logger.notes = '';
@@ -7628,7 +8014,7 @@ function bindEvents() {
     const nameAr = document.getElementById('u-ar')?.value.trim() || '';
     const nameEn = document.getElementById('u-en')?.value.trim() || nameAr;
     const username = document.getElementById('u-user')?.value.trim() || '';
-    const password = document.getElementById('u-pass')?.value.trim() || (level === 3 ? '123' : '777');
+    const password = document.getElementById('u-pass')?.value.trim() || DEFAULT_USER_PASSWORD;
     const email = document.getElementById('u-email')?.value.trim() || '';
     const whatsapp = document.getElementById('u-whatsapp')?.value.trim() || '';
     if (!nameAr || !username) return;
@@ -7641,6 +8027,7 @@ function bindEvents() {
         : Array.from(document.querySelectorAll('input[name="u-region"]:checked')).map((el) => el.value);
       addSupervisor(state, { level, nameAr, nameEn, username, password, regions: regions.length ? regions : ['center'], email, whatsapp });
     }
+    recordActivity('user_add', 'management', `إضافة مستخدم جديد: ${nameAr} (@${username})`, `Added new user: ${nameEn} (@${username})`, { target: username });
     await saveState(state); ui.modal = null; showToast(t(ui.lang, 'savedChangesToast')); render();
   });
 
@@ -7651,38 +8038,46 @@ function bindEvents() {
     const regions = level === 1
       ? [...ALL_REGION_IDS]
       : Array.from(document.querySelectorAll('input[name="sup-region"]:checked')).map((el) => el.value);
+    const supNameAr = document.getElementById('sup-ar').value.trim();
+    const supUser = document.getElementById('sup-user').value.trim();
     const updated = updateSupervisor(state, ui.modal.id, {
       level,
       regions: regions.length ? regions : ['center'],
-      nameAr: document.getElementById('sup-ar').value.trim(),
+      nameAr: supNameAr,
       nameEn: document.getElementById('sup-en').value.trim(),
-      username: document.getElementById('sup-user').value.trim(),
+      username: supUser,
       password: document.getElementById('sup-pass').value.trim(),
       email: document.getElementById('sup-email').value.trim(),
       whatsapp: document.getElementById('sup-whatsapp').value.trim(),
     }, ui.authUser);
     if (!updated) { ui.modal = null; showToast(t(ui.lang, 'devAccessDeniedToast')); render(); return; }
     refreshCurrentAuthUserFromState();
+    recordActivity('user_edit', 'management', `تحديث بيانات المشرف: ${supNameAr} (@${supUser})`, `Updated supervisor: ${supNameAr} (@${supUser})`, { target: supUser });
     await saveState(state); ui.modal = null; showToast(t(ui.lang, 'savedChangesToast')); render();
   });
 
   // Add Exam Modal
   document.getElementById('entity-exam-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const stId = document.getElementById('ex-student')?.value;
+    const titleVal = document.getElementById('ex-title')?.value || '';
+    const scoreVal = Number(document.getElementById('ex-score')?.value) || 0;
     const res = addExam(
       state,
       {
-        studentId: document.getElementById('ex-student')?.value,
-        title: document.getElementById('ex-title')?.value,
+        studentId: stId,
+        title: titleVal,
         type: document.getElementById('ex-type')?.value,
         juz: Number(document.getElementById('ex-juz')?.value) || 30,
-        score: Number(document.getElementById('ex-score')?.value) || 0,
+        score: scoreVal,
         maxScore: 100,
         notes: document.getElementById('ex-notes')?.value || '',
       },
       ui.authUser
     );
     if (!res.ok) { showToast(t(ui.lang, 'differentCircleBlockedToast')); return; }
+    const exSt = state.students.find((x) => x.id === stId);
+    recordActivity('exam_add', 'exams', `تسجيل اختبار (${titleVal}) للطالب ${exSt?.nameAr || stId} — الدرجة: ${scoreVal}/100`, `Added exam (${titleVal}) for ${exSt?.nameEn || stId} — ${scoreVal}/100`, { target: exSt?.nameAr || stId });
     await saveState(state); ui.modal = null; showToast(t(ui.lang, 'examSavedToast')); render();
   });
 
@@ -7692,6 +8087,9 @@ function bindEvents() {
     const targetCircleId = document.getElementById('mc-target')?.value;
     const res = moveStudentCircle(state, ui.modal.studentId, targetCircleId, ui.authUser);
     if (!res.ok) { showToast(t(ui.lang, 'differentCircleBlockedToast')); return; }
+    const mvSt = state.students.find((x) => x.id === ui.modal.studentId);
+    const mvC = state.circles.find((x) => x.id === targetCircleId);
+    recordActivity('student_move', 'management', `نقل الطالب (${mvSt?.nameAr || ui.modal.studentId}) إلى ${mvC?.nameAr || targetCircleId}`, `Moved student ${mvSt?.nameEn || ui.modal.studentId} to ${mvC?.nameEn || targetCircleId}`, { target: mvSt?.nameAr || ui.modal.studentId });
     await saveState(state); ui.modal = null; showToast(t(ui.lang, 'studentMovedCircleToast')); render();
   });
 
@@ -7699,6 +8097,7 @@ function bindEvents() {
   document.getElementById('entity-request-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const ownCircle = state.circles.find((c) => isTeacherInCircle(c, ui.authUser?.id));
+    const reqMsg = document.getElementById('rq-msg')?.value || '';
     createSupervisorRequest(
       state,
       {
@@ -7706,10 +8105,11 @@ function bindEvents() {
         circleId: ownCircle?.id || '',
         studentId: document.getElementById('rq-student')?.value || '',
         targetCircleId: document.getElementById('rq-target-circle')?.value || '',
-        message: document.getElementById('rq-msg')?.value || '',
+        message: reqMsg,
       },
       ui.authUser
     );
+    recordActivity('request_create', 'management', `إرسال طلب تنسيق للمشرف${reqMsg ? `: ${reqMsg.slice(0, 60)}` : ''}`, `Sent coordination request to supervisor`, { target: ownCircle?.nameAr || '' });
     await saveState(state); ui.modal = null; showToast(t(ui.lang, 'requestSentToast')); render();
   });
 
@@ -7773,8 +8173,10 @@ function bindEvents() {
       currentJuz: Number(document.getElementById('st-juz').value),
     };
     if (!payload.nameAr || !payload.nameEn) return;
-    if (ui.modal?.mode === 'edit') updateStudent(state, ui.modal.id, payload);
+    const isEditSt = ui.modal?.mode === 'edit';
+    if (isEditSt) updateStudent(state, ui.modal.id, payload);
     else { const created = addStudent(state, payload); ui.selectedStudentId = created.id; }
+    recordActivity(isEditSt ? 'user_edit' : 'user_add', 'management', `${isEditSt ? 'تحديث' : 'إضافة'} طالب: ${payload.nameAr}`, `${isEditSt ? 'Updated' : 'Added'} student: ${payload.nameEn}`, { target: payload.nameAr });
     await saveState(state); ui.modal = null; showToast(t(ui.lang, 'savedChangesToast')); render();
   });
 
@@ -7787,7 +8189,9 @@ function bindEvents() {
       teacherId: document.getElementById('c-teacher').value,
     };
     if (!payload.nameAr || !payload.nameEn) return;
-    if (ui.modal?.mode === 'edit') updateCircle(state, ui.modal.id, payload); else addCircle(state, payload);
+    const isEditC = ui.modal?.mode === 'edit';
+    if (isEditC) updateCircle(state, ui.modal.id, payload); else addCircle(state, payload);
+    recordActivity('circle_manage', 'management', `${isEditC ? 'تعديل' : 'إضافة'} حلقة: ${payload.nameAr}`, `${isEditC ? 'Updated' : 'Created'} circle: ${payload.nameEn}`, { target: payload.nameAr });
     await saveState(state); ui.modal = null; showToast(t(ui.lang, 'savedChangesToast')); render();
   });
 
@@ -7803,7 +8207,9 @@ function bindEvents() {
       specialty: document.getElementById('tr-spec').value.trim(),
     };
     if (!payload.nameAr || !payload.nameEn) return;
-    if (ui.modal?.mode === 'edit') updateTeacher(state, ui.modal.id, payload); else addTeacher(state, payload);
+    const isEditTr = ui.modal?.mode === 'edit';
+    if (isEditTr) updateTeacher(state, ui.modal.id, payload); else addTeacher(state, payload);
+    recordActivity(isEditTr ? 'user_edit' : 'user_add', 'management', `${isEditTr ? 'تحديث' : 'إضافة'} معلم: ${payload.nameAr}`, `${isEditTr ? 'Updated' : 'Added'} teacher: ${payload.nameEn}`, { target: payload.username || payload.nameAr });
     await saveState(state); ui.modal = null; showToast(t(ui.lang, 'savedChangesToast')); render();
   });
 
@@ -7820,21 +8226,28 @@ function bindEvents() {
         render();
         return;
       }
+      recordActivity('user_delete', 'management', `حذف مشرف (${m.label || m.id})`, `Deleted supervisor (${m.label || m.id})`, { target: m.id });
       await saveState(state); showToast(t(ui.lang, 'supervisorDeletedToast'));
     } else if (m.entity === 'student') {
       const st = state.students.find((s) => s.id === m.id);
       const reason = document.getElementById('archive-reason-input')?.value?.trim() || '';
       const analytics = st ? calcStudentAnalytics(st, state.sessions, state.attendance) : null;
       deleteStudent(state, m.id, { reason, summary: analytics ? { overallMasteryScore: analytics.overallMasteryScore, completedJuzCount: analytics.completedJuzCount, points: analytics.points, sessionsCount: analytics.sessionsCount } : null });
+      recordActivity('user_delete', 'management', `أرشفة وحذف الطالب: ${st?.nameAr || m.id}`, `Archived student: ${st?.nameEn || m.id}`, { target: st?.nameAr || m.id });
       await saveState(state); showToast(t(ui.lang, 'studentDeletedToast'));
     } else if (m.entity === 'circle') {
       const res = deleteCircle(state, m.id);
       if (!res.ok) { ui.modal = null; showToast(t(ui.lang, 'cannotDeleteLastCircle')); render(); return; }
+      recordActivity('circle_manage', 'management', `حذف حلقة (${m.label || m.id})`, `Deleted circle (${m.label || m.id})`, { target: m.id });
       await saveState(state); showToast(res.reassignedCount > 0 ? t(ui.lang, 'circleDeletedReassignedToast', { count: res.reassignedCount }) : t(ui.lang, 'circleDeletedToast'));
     } else if (m.entity === 'teacher') {
-      deleteTeacher(state, m.id); await saveState(state); showToast(t(ui.lang, 'teacherDeletedToast'));
+      deleteTeacher(state, m.id);
+      recordActivity('user_delete', 'management', `حذف معلم (${m.label || m.id})`, `Deleted teacher (${m.label || m.id})`, { target: m.id });
+      await saveState(state); showToast(t(ui.lang, 'teacherDeletedToast'));
     } else if (m.entity === 'purgeArchive') {
-      permanentlyDeleteArchivedStudent(state, m.id); await saveState(state); showToast(t(ui.lang, 'archivePurgedToast'));
+      permanentlyDeleteArchivedStudent(state, m.id);
+      recordActivity('archive_purge', 'management', `حذف نهائي من الأرشيف (${m.label || m.id})`, `Purged archived student (${m.label || m.id})`, { target: m.id });
+      await saveState(state); showToast(t(ui.lang, 'archivePurgedToast'));
     } else if (m.entity === 'reset') {
       state = createSeedState(); await saveState(state); showToast(t(ui.lang, 'resetDemoToast'));
     }
@@ -8506,6 +8919,49 @@ function bindEvents() {
       render();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
+  });
+
+  // Private Superior Activity Log Controls
+  document.querySelectorAll('[data-activity-pick-user]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.activityUserFilter = btn.dataset.activityPickUser || 'all';
+      render();
+    });
+  });
+  document.getElementById('activity-user-filter')?.addEventListener('change', (e) => {
+    ui.activityUserFilter = e.target.value || 'all';
+    render();
+  });
+  document.getElementById('activity-category-filter')?.addEventListener('change', (e) => {
+    ui.activityCategoryFilter = e.target.value || 'all';
+    render();
+  });
+  document.getElementById('activity-search-input')?.addEventListener('input', (e) => {
+    ui.activitySearch = e.target.value || '';
+    render();
+    const el = document.getElementById('activity-search-input');
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  });
+  document.getElementById('export-activity-word-btn')?.addEventListener('click', exportActivityLogWord);
+  document.getElementById('export-activity-excel-btn')?.addEventListener('click', exportActivityLogExcel);
+  document.getElementById('email-activity-log-btn')?.addEventListener('click', emailActivityLogSummary);
+  document.getElementById('clear-activity-log-btn')?.addEventListener('click', async () => {
+    if (!isSuperiorUser(ui.authUser)) {
+      showToast(t(ui.lang, 'devAccessDeniedToast'));
+      return;
+    }
+    if (!window.confirm(t(ui.lang, 'activityConfirmClear'))) return;
+    const res = clearActivityLogs(state, ui.authUser);
+    if (!res.ok) {
+      showToast(t(ui.lang, 'devAccessDeniedToast'));
+      return;
+    }
+    await saveState(state);
+    showToast(t(ui.lang, 'activityClearedToast'));
+    render();
   });
 
   document.getElementById('admin-toggle-user-details-btn')?.addEventListener('click', () => {
