@@ -1,4 +1,4 @@
-import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.29';
+import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.30';
 import {
   MISTAKE_WEIGHTS,
   calcWeightedMistakes,
@@ -11,9 +11,10 @@ import {
   encodeParentSnapshot,
   decodeParentSnapshot,
   getMasteryBand,
-} from './analytics.js?v=2.29';
-import { t, formatDate } from './i18n.js?v=2.29';
+} from './analytics.js?v=2.30';
+import { t, formatDate } from './i18n.js?v=2.30';
 import {
+  DEFAULT_USER_PASSWORD,
   REGIONS,
   ALL_REGION_IDS,
   PERMISSION_KEYS,
@@ -28,6 +29,8 @@ import {
   enqueueOfflineAction,
   flushSyncQueue,
   authenticateUser,
+  resetUserPassword,
+  resetAllPasswordsExceptSuperior,
   getScopedData,
   isSuperiorUser,
   isTopSupervisor,
@@ -74,7 +77,7 @@ import {
   saveDbFileHandle,
   loadDbFileHandle,
   clearDbFileHandle,
-} from './storage.js?v=2.29';
+} from './storage.js?v=2.30';
 import {
   STAGES,
   getStageLabel,
@@ -87,7 +90,7 @@ import {
   importWorkbookToState,
   rowsToTsv,
   bytesToBase64,
-} from './excel-io.js?v=2.29';
+} from './excel-io.js?v=2.30';
 import {
   EXPECTED_QURAN_SHA256,
   QURAN_RECITERS,
@@ -103,7 +106,7 @@ import {
   estimateAyahAtProgress,
   estimateProgressForAyah,
   getNextAyahInMushaf,
-} from './mushaf.js?v=2.29';
+} from './mushaf.js?v=2.30';
 import {
   SUPABASE_SETUP_SQL,
   loadCloudConfig,
@@ -112,7 +115,7 @@ import {
   encodeCloudSyncLink,
   decodeCloudSyncToken,
   createCloudSyncController,
-} from './cloud-sync.js?v=2.29';
+} from './cloud-sync.js?v=2.30';
 import {
   GITHUB_BACKUP_WORKFLOW_YAML,
   getLocalTodayDateStr,
@@ -132,17 +135,17 @@ import {
   buildDailyBackupEmailSummary,
   sendBackupViaWebhookOrEmailJS,
   recordBackupLog,
-} from './backup.js?v=2.29';
+} from './backup.js?v=2.30';
 import {
   normalizeQuranWord,
   buildPageWordStream,
   alignRecitationToPage,
   isSpeechRecognitionSupported,
   createSpeechListener,
-} from './recitation-listener.js?v=2.29';
-import { APP_CONFIG } from './app-config.js?v=2.29';
+} from './recitation-listener.js?v=2.30';
+import { APP_CONFIG } from './app-config.js?v=2.30';
 
-const APP_VERSION = 'V2.29';
+const APP_VERSION = 'V2.30';
 const AUTH_KEY = APP_CONFIG.authKey;
 const IS_LOCAL_HOST = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
 const THEME_LIST = [
@@ -219,6 +222,8 @@ const ui = {
   modalJuzNum: null,
   modal: null,
   sharedParentSnapshot: null,
+  deferredInstallPrompt: null,
+  isInstalledPwa: Boolean(window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator?.standalone),
   toastMsg: '',
   toastTimer: null,
   // Mushaf & Synchronized Audio state
@@ -1013,6 +1018,18 @@ function renderLoginScreen() {
           <button type="submit" class="btn btn-primary" id="login-submit-btn" style="padding: 11px 16px; margin-top: 4px;">
             ${escapeHtml(t(ui.lang, 'loginBtn'))}
           </button>
+          <div class="row-wrap" style="justify-content: space-between; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--border);">
+            <button type="button" class="btn btn-sm" id="open-forgot-password-btn" style="flex: 1;">
+              ${escapeHtml(t(ui.lang, 'forgotPasswordBtn'))}
+            </button>
+            ${
+              !ui.isInstalledPwa
+                ? `<button type="button" class="btn btn-gold btn-sm" id="install-mobile-app-btn" style="flex: 1;">
+                     ${escapeHtml(t(ui.lang, 'installAppBtn'))}
+                   </button>`
+                : ''
+            }
+          </div>
         </form>
       </div>
     </div>
@@ -1089,6 +1106,12 @@ function renderHeader() {
             ? `<button class="btn btn-primary btn-sm" id="sync-now-btn" type="button">${escapeHtml(t(ui.lang, 'syncNow'))} (${pendingCount})</button>`
             : ''
         }
+        ${
+          !ui.isInstalledPwa
+            ? `<button class="btn btn-primary btn-sm" id="install-mobile-app-btn" type="button">${escapeHtml(t(ui.lang, 'installAppShortBtn'))}</button>`
+            : ''
+        }
+        <button class="btn btn-sm" id="open-change-my-password-btn" type="button">${escapeHtml(t(ui.lang, 'changeMyPasswordBtn'))}</button>
         <button class="btn btn-sm" id="force-update-app-btn" type="button" title="Force refresh latest version">🔄 ${ui.lang === 'ar' ? 'تحديث' : 'Update'}</button>
         <button class="btn btn-gold btn-sm" id="lang-toggle-btn" type="button">${escapeHtml(t(ui.lang, 'langToggle'))}</button>
         <button class="btn btn-sm" id="logout-btn" type="button" style="color: var(--danger);">${escapeHtml(t(ui.lang, 'logoutBtn'))}</button>
@@ -3496,6 +3519,7 @@ function renderSupervisorView() {
                     </div>
                     <div class="row-wrap">
                       <button type="button" class="btn btn-sm" data-send-report-user="tr:${tr.id}" title="${escapeHtml(t(ui.lang, 'sendReportBtn'))}">📤</button>
+                      <button type="button" class="btn btn-gold btn-sm" data-reset-password-user="teacher:${tr.id}" title="${escapeHtml(t(ui.lang, 'resetPasswordBtn'))}">🔑</button>
                       <button type="button" class="btn btn-sm" data-edit-teacher="${tr.id}">${escapeHtml(t(ui.lang, 'editBtn'))}</button>
                       ${isTop ? `<button type="button" class="btn-danger-ghost" data-del-teacher="${tr.id}">${escapeHtml(t(ui.lang, 'deleteBtn'))}</button>` : ''}
                     </div>
@@ -3766,6 +3790,7 @@ function renderAdminUsersView() {
           <div class="row-wrap" style="gap:6px;">
             <button type="button" class="btn btn-primary btn-sm" id="open-add-user-btn">${escapeHtml(t(ui.lang, 'addUserBtn'))}</button>
             <button type="button" class="btn btn-gold btn-sm" id="open-add-student-btn">+ ${escapeHtml(t(ui.lang, 'addStudentBtn'))}</button>
+            <button type="button" class="btn btn-sm" id="reset-all-passwords-btn">${escapeHtml(t(ui.lang, 'resetAllPasswordsBtn'))}</button>
           </div>
         </div>
       </div>
@@ -3875,6 +3900,7 @@ function renderAdminUsersView() {
                     ${
                       canManageTarget
                         ? `<button type="button" class="btn btn-primary btn-sm" style="flex:1;" data-open-user-perms="${u.entityType}:${u.id}">${escapeHtml(t(ui.lang, 'editPermissionsBtn'))}</button>
+                           <button type="button" class="btn btn-gold btn-sm" data-reset-password-user="${u.entityType}:${u.id}" title="${escapeHtml(t(ui.lang, 'resetPasswordBtn'))}">🔑</button>
                            <button type="button" class="btn btn-sm" ${editAttr}>${escapeHtml(t(ui.lang, 'editBtn'))}</button>
                            ${
                              ui.adminShowUserDetails && !u.isSuperior
@@ -5554,6 +5580,7 @@ function renderModals() {
             <!-- Compact Quick Actions Strip -->
             <div class="app-pill-strip" style="margin-top: 10px;">
               ${canEdit ? `<button type="button" class="btn btn-primary btn-sm" data-followup-student="${st.id}">${escapeHtml(t(ui.lang, 'followUpBtn'))}</button>` : ''}
+              ${canEdit ? `<button type="button" class="btn btn-sm" data-reset-password-user="student:${st.id}">${escapeHtml(t(ui.lang, 'resetPasswordBtn'))}</button>` : ''}
               <button type="button" class="btn btn-gold btn-sm" data-send-report-student="${st.id}">${escapeHtml(t(ui.lang, 'sendReportBtn'))}</button>
               <button type="button" class="btn btn-sm" data-goto-student="${st.id}">${escapeHtml(t(ui.lang, 'viewMap'))}</button>
               <button type="button" class="btn btn-sm" data-goto-parent="${st.id}">${escapeHtml(t(ui.lang, 'openParentCard'))}</button>
@@ -5704,6 +5731,136 @@ function renderModals() {
       </div>
     `;
   }
+
+  if (m.type === 'resetPassword') {
+    const targetName = m.name || m.username || '';
+    return `
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true" style="max-width: 460px;">
+          <div class="modal-handle"></div>
+          <div class="row-between" style="margin-bottom: 12px;">
+            <h3 class="card-title">${escapeHtml(t(ui.lang, 'resetPasswordModalTitle'))}</h3>
+            <button type="button" class="btn btn-sm" id="close-modal-btn">✕</button>
+          </div>
+          <div class="card-flat" style="margin-bottom: 12px;">
+            <strong>${escapeHtml(targetName)}</strong>
+            ${m.username ? `<div class="muted" dir="ltr" style="font-family:monospace; font-size:12px;">@${escapeHtml(m.username)}</div>` : ''}
+          </div>
+          <div class="stack-sm">
+            <button type="button" class="btn btn-gold btn-block-mobile" id="reset-pass-default-btn" data-role="${escapeHtml(m.role)}" data-id="${escapeHtml(m.id)}">
+              ${escapeHtml(t(ui.lang, 'resetToDefaultBtn'))}
+            </button>
+            <form id="reset-pass-custom-form" class="stack-sm" style="margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--border);" data-role="${escapeHtml(m.role)}" data-id="${escapeHtml(m.id)}">
+              <div class="form-field">
+                <label for="reset-pass-custom-input">${escapeHtml(t(ui.lang, 'customNewPasswordLabel'))}</label>
+                <input id="reset-pass-custom-input" class="input" type="text" required minlength="2" placeholder="${DEFAULT_USER_PASSWORD}" autocomplete="new-password" />
+              </div>
+              <button type="submit" class="btn btn-primary btn-block-mobile">${escapeHtml(t(ui.lang, 'saveNewPasswordBtn'))}</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (m.type === 'changeMyPassword') {
+    return `
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true" style="max-width: 460px;">
+          <div class="modal-handle"></div>
+          <div class="row-between" style="margin-bottom: 12px;">
+            <h3 class="card-title">${escapeHtml(t(ui.lang, 'changeMyPasswordTitle'))}</h3>
+            <button type="button" class="btn btn-sm" id="close-modal-btn">✕</button>
+          </div>
+          <form id="change-my-password-form" class="stack-sm">
+            <div class="form-field">
+              <label for="my-current-pass">${escapeHtml(t(ui.lang, 'currentPasswordLabel'))}</label>
+              <input id="my-current-pass" class="input" type="password" required autocomplete="current-password" />
+            </div>
+            <div class="form-field">
+              <label for="my-new-pass">${escapeHtml(t(ui.lang, 'newPasswordLabel'))}</label>
+              <input id="my-new-pass" class="input" type="password" required minlength="2" autocomplete="new-password" />
+            </div>
+            <div class="form-field">
+              <label for="my-confirm-pass">${escapeHtml(t(ui.lang, 'confirmPasswordLabel'))}</label>
+              <input id="my-confirm-pass" class="input" type="password" required minlength="2" autocomplete="new-password" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block-mobile">${escapeHtml(t(ui.lang, 'saveNewPasswordBtn'))}</button>
+          </form>
+        </div>
+      </div>
+    `;
+  }
+
+  if (m.type === 'forgotPassword') {
+    const primarySup = (state.supervisors || []).find((s) => s.whatsapp || s.email) || state.supervisors?.[0];
+    const supPhone = primarySup?.whatsapp || '+966500000999';
+    const supEmail = primarySup?.email || 'ahmad999@itqan.org';
+    return `
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true" style="max-width: 480px;">
+          <div class="modal-handle"></div>
+          <div class="row-between" style="margin-bottom: 10px;">
+            <h3 class="card-title">${escapeHtml(t(ui.lang, 'forgotPasswordTitle'))}</h3>
+            <button type="button" class="btn btn-sm" id="close-modal-btn">✕</button>
+          </div>
+          <p class="muted" style="font-size: 13px; margin: 0 0 12px;">${escapeHtml(t(ui.lang, 'forgotPasswordDesc'))}</p>
+          <div class="stack-sm">
+            <div class="form-field">
+              <label for="forgot-username-input">${escapeHtml(t(ui.lang, 'usernameLabel'))}</label>
+              <input id="forgot-username-input" class="input" placeholder="${escapeHtml(t(ui.lang, 'usernameLabel'))}" value="${escapeHtml(m.prefillUsername || '')}" />
+            </div>
+            <button type="button" class="btn btn-primary btn-block-mobile" id="forgot-send-wa-btn" data-sup-phone="${escapeHtml(supPhone)}">
+              ${escapeHtml(t(ui.lang, 'sendResetWhatsappBtn'))}
+            </button>
+            <button type="button" class="btn btn-gold btn-block-mobile" id="forgot-send-email-btn" data-sup-email="${escapeHtml(supEmail)}">
+              ${escapeHtml(t(ui.lang, 'sendResetEmailBtn'))}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  if (m.type === 'installApp') {
+    const canNativePrompt = Boolean(ui.deferredInstallPrompt);
+    const appUrl = APP_CONFIG.liveUrl || window.location.origin + window.location.pathname;
+    return `
+      <div class="modal-backdrop" id="modal-backdrop">
+        <div class="modal-card" role="dialog" aria-modal="true" style="max-width: 520px;">
+          <div class="modal-handle"></div>
+          <div class="row-between" style="margin-bottom: 10px;">
+            <h3 class="card-title">${escapeHtml(t(ui.lang, 'installAppModalTitle'))}</h3>
+            <button type="button" class="btn btn-sm" id="close-modal-btn">✕</button>
+          </div>
+          <p class="muted" style="font-size: 13px; margin: 0 0 12px;">${escapeHtml(t(ui.lang, 'installAppSubtitle'))}</p>
+          ${
+            ui.isInstalledPwa
+              ? `<div class="badge badge-excellent" style="margin-bottom: 12px; display:inline-flex;">${escapeHtml(t(ui.lang, 'installAlreadyInstalledBadge'))}</div>`
+              : canNativePrompt
+                ? `<button type="button" class="btn btn-primary btn-block-mobile" id="trigger-native-install-btn" style="margin-bottom: 12px;">
+                     ${escapeHtml(t(ui.lang, 'installNowDirectBtn'))}
+                   </button>`
+                : ''
+          }
+          <div class="stack-sm">
+            <div class="card-flat">
+              <strong style="font-size: 13.5px; color: var(--primary);">${escapeHtml(t(ui.lang, 'installAndroidTitle'))}</strong>
+              <p class="muted" style="white-space: pre-line; font-size: 12.5px; margin: 6px 0 0; line-height: 1.6;">${escapeHtml(t(ui.lang, 'installAndroidSteps'))}</p>
+            </div>
+            <div class="card-flat">
+              <strong style="font-size: 13.5px; color: var(--primary);">${escapeHtml(t(ui.lang, 'installIosTitle'))}</strong>
+              <p class="muted" style="white-space: pre-line; font-size: 12.5px; margin: 6px 0 0; line-height: 1.6;">${escapeHtml(t(ui.lang, 'installIosSteps'))}</p>
+            </div>
+            <button type="button" class="btn btn-gold btn-block-mobile" id="copy-install-app-link-btn" data-app-url="${escapeHtml(appUrl)}">
+              ${escapeHtml(t(ui.lang, 'copyAppLinkBtn'))}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   return '';
 }
 
@@ -5718,7 +5875,7 @@ function render() {
   }
 
   if (!ui.authUser) {
-    root.innerHTML = renderLoginScreen();
+    root.innerHTML = `${renderLoginScreen()}${renderModals()}`;
     bindEvents();
     return;
   }
@@ -5897,6 +6054,171 @@ function bindEvents() {
     ui.authUser = null;
     ui.loginError = '';
     try { localStorage.removeItem(AUTH_KEY); } catch {}
+    render();
+  });
+
+  // Forgot Password (Login Screen)
+  document.getElementById('open-forgot-password-btn')?.addEventListener('click', () => {
+    const prefill = document.getElementById('login-username')?.value?.trim() || '';
+    ui.modal = { type: 'forgotPassword', prefillUsername: prefill };
+    render();
+  });
+
+  document.getElementById('forgot-send-wa-btn')?.addEventListener('click', (e) => {
+    const phone = e.currentTarget.dataset.supPhone || '+966500000999';
+    const uname = document.getElementById('forgot-username-input')?.value?.trim() || '';
+    const msg =
+      ui.lang === 'ar'
+        ? `السلام عليكم، أرجو إعادة تعيين الرقم السري لحسابي (${uname || 'غير محدد'}) في منصة ${APP_CONFIG.brandAr} إلى الرقم الافتراضي (${DEFAULT_USER_PASSWORD}).`
+        : `Hello, please reset my password for account (${uname || 'N/A'}) on ${APP_CONFIG.brandEn} to default (${DEFAULT_USER_PASSWORD}).`;
+    window.open(buildWhatsAppUrl(phone, msg), '_blank', 'noopener');
+  });
+
+  document.getElementById('forgot-send-email-btn')?.addEventListener('click', (e) => {
+    const email = e.currentTarget.dataset.supEmail || 'ahmad999@itqan.org';
+    const uname = document.getElementById('forgot-username-input')?.value?.trim() || '';
+    const subj = ui.lang === 'ar' ? `طلب إعادة الرقم السري — ${APP_CONFIG.brandAr}` : `Password Reset Request — ${APP_CONFIG.brandEn}`;
+    const body =
+      ui.lang === 'ar'
+        ? `السلام عليكم،\nأرجو إعادة تعيين الرقم السري لحسابي (${uname || 'غير محدد'}) في منصة ${APP_CONFIG.brandAr} إلى (${DEFAULT_USER_PASSWORD}).`
+        : `Hello,\nPlease reset my password for account (${uname || 'N/A'}) on ${APP_CONFIG.brandEn} to (${DEFAULT_USER_PASSWORD}).`;
+    window.location.href = buildMailtoUrl(email, subj, body);
+  });
+
+  // Mobile App Install (PWA)
+  document.getElementById('install-mobile-app-btn')?.addEventListener('click', async () => {
+    if (ui.deferredInstallPrompt) {
+      try {
+        ui.deferredInstallPrompt.prompt();
+        const choice = await ui.deferredInstallPrompt.userChoice;
+        if (choice?.outcome === 'accepted') {
+          ui.deferredInstallPrompt = null;
+          ui.isInstalledPwa = true;
+          render();
+          return;
+        }
+      } catch {
+        // fallback to install guide modal
+      }
+    }
+    ui.modal = { type: 'installApp' };
+    render();
+  });
+
+  document.getElementById('trigger-native-install-btn')?.addEventListener('click', async () => {
+    if (!ui.deferredInstallPrompt) return;
+    try {
+      ui.deferredInstallPrompt.prompt();
+      const choice = await ui.deferredInstallPrompt.userChoice;
+      if (choice?.outcome === 'accepted') {
+        ui.deferredInstallPrompt = null;
+        ui.isInstalledPwa = true;
+        ui.modal = null;
+        render();
+      }
+    } catch {}
+  });
+
+  document.getElementById('copy-install-app-link-btn')?.addEventListener('click', async (e) => {
+    const url = e.currentTarget.dataset.appUrl || window.location.href;
+    try { await navigator.clipboard.writeText(url); } catch {}
+    showToast(t(ui.lang, 'appLinkCopiedToast'));
+  });
+
+  // Change My Own Password (Any Logged-In User)
+  document.getElementById('open-change-my-password-btn')?.addEventListener('click', () => {
+    ui.mobileMenuOpen = false;
+    ui.modal = { type: 'changeMyPassword' };
+    render();
+  });
+
+  document.getElementById('change-my-password-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!ui.authUser) return;
+    const cur = document.getElementById('my-current-pass')?.value || '';
+    const next = (document.getElementById('my-new-pass')?.value || '').trim();
+    const confirm = (document.getElementById('my-confirm-pass')?.value || '').trim();
+    const verified = authenticateUser(state, ui.authUser.username, cur);
+    if (!verified) {
+      showToast(t(ui.lang, 'wrongCurrentPasswordToast'));
+      return;
+    }
+    if (!next || next !== confirm) {
+      showToast(t(ui.lang, 'passwordMismatchToast'));
+      return;
+    }
+    const res = resetUserPassword(state, ui.authUser.role, ui.authUser.id, next, ui.authUser);
+    if (!res.ok) return;
+    await saveState(state);
+    ui.modal = null;
+    showToast(t(ui.lang, 'myPasswordChangedToast'));
+    render();
+  });
+
+  // Admin / Supervisor / Teacher Reset User Password
+  document.querySelectorAll('[data-reset-password-user]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [role, id] = String(btn.dataset.resetPasswordUser || '').split(':');
+      if (!role || !id) return;
+      let target = null;
+      if (role === 'supervisor') target = (state.supervisors || []).find((x) => x.id === id);
+      else if (role === 'teacher') target = (state.teachers || []).find((x) => x.id === id);
+      else if (role === 'student') target = (state.students || []).find((x) => x.id === id);
+      if (!target) return;
+      ui.modal = {
+        type: 'resetPassword',
+        role,
+        id,
+        username: target.username || '',
+        name: ui.lang === 'ar' ? (target.nameAr || target.nameEn) : (target.nameEn || target.nameAr),
+      };
+      render();
+    });
+  });
+
+  document.getElementById('reset-pass-default-btn')?.addEventListener('click', async (e) => {
+    const role = e.currentTarget.dataset.role;
+    const id = e.currentTarget.dataset.id;
+    const targetName = ui.modal?.name || ui.modal?.username || '';
+    const res = resetUserPassword(state, role, id, DEFAULT_USER_PASSWORD, ui.authUser);
+    if (!res.ok) {
+      showToast(t(ui.lang, 'devAccessDeniedToast'));
+      return;
+    }
+    await saveState(state);
+    ui.modal = null;
+    showToast(t(ui.lang, 'passwordResetToast', { name: targetName, pwd: DEFAULT_USER_PASSWORD }));
+    render();
+  });
+
+  document.getElementById('reset-pass-custom-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const role = form.dataset.role;
+    const id = form.dataset.id;
+    const newPwd = (document.getElementById('reset-pass-custom-input')?.value || '').trim();
+    if (!newPwd) return;
+    const targetName = ui.modal?.name || ui.modal?.username || '';
+    const res = resetUserPassword(state, role, id, newPwd, ui.authUser);
+    if (!res.ok) {
+      showToast(t(ui.lang, 'devAccessDeniedToast'));
+      return;
+    }
+    await saveState(state);
+    ui.modal = null;
+    showToast(t(ui.lang, 'passwordResetToast', { name: targetName, pwd: newPwd }));
+    render();
+  });
+
+  document.getElementById('reset-all-passwords-btn')?.addEventListener('click', async () => {
+    if (!window.confirm(t(ui.lang, 'resetAllPasswordsConfirm'))) return;
+    const res = resetAllPasswordsExceptSuperior(state, DEFAULT_USER_PASSWORD, ui.authUser);
+    if (!res.ok) {
+      showToast(t(ui.lang, 'devAccessDeniedToast'));
+      return;
+    }
+    await saveState(state);
+    showToast(t(ui.lang, 'resetAllPasswordsToast', { count: res.count }));
     render();
   });
 
@@ -8268,6 +8590,17 @@ async function init() {
     render();
   });
   window.addEventListener('offline', () => render());
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    ui.deferredInstallPrompt = e;
+    render();
+  });
+  window.addEventListener('appinstalled', () => {
+    ui.deferredInstallPrompt = null;
+    ui.isInstalledPwa = true;
+    if (ui.modal?.type === 'installApp') ui.modal = null;
+    render();
+  });
 
   if ('serviceWorker' in navigator) {
     let hadController = Boolean(navigator.serviceWorker.controller);

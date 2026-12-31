@@ -1,5 +1,5 @@
 // Offline-first storage layer: IndexedDB v2 primary with localStorage fallback + rolling 14-day snapshots + FileHandle store + sync outbox + 3-level auth + RBAC + CRUD + student Mushaf tracking
-import { APP_CONFIG } from './app-config.js?v=2.29';
+import { APP_CONFIG } from './app-config.js?v=2.30';
 
 const STORAGE_KEY = APP_CONFIG.storageKey;
 const DB_NAME = APP_CONFIG.dbName;
@@ -177,6 +177,8 @@ export function normalizeUserCategories(rawCategories) {
   return out;
 }
 
+export const DEFAULT_USER_PASSWORD = '1255';
+
 export const DEFAULT_SUPERIOR_USER = Object.freeze({
   id: 'sup_ahmad999',
   role: 'supervisor',
@@ -198,7 +200,7 @@ export const DEFAULT_SUPERVISORS = Object.freeze([
     role: 'supervisor',
     level: 1,
     username: 'Ali954',
-    password: '777',
+    password: DEFAULT_USER_PASSWORD,
     nameAr: 'علي 954 (مشرف عام)',
     nameEn: 'Ali954 (Top Supervisor)',
     regions: [...ALL_REGION_IDS],
@@ -211,7 +213,7 @@ export const DEFAULT_SUPERVISORS = Object.freeze([
     role: 'supervisor',
     level: 1,
     username: 'Ali522',
-    password: '777',
+    password: DEFAULT_USER_PASSWORD,
     nameAr: 'علي 522 (مشرف عام)',
     nameEn: 'Ali522 (Top Supervisor)',
     regions: [...ALL_REGION_IDS],
@@ -224,7 +226,7 @@ export const DEFAULT_SUPERVISORS = Object.freeze([
     role: 'supervisor',
     level: 1,
     username: 'Ali999',
-    password: '777',
+    password: DEFAULT_USER_PASSWORD,
     nameAr: 'علي 999 (مشرف عام)',
     nameEn: 'Ali999 (Top Supervisor)',
     regions: [...ALL_REGION_IDS],
@@ -240,7 +242,7 @@ export const DEFAULT_SUPERVISOR = Object.freeze({
   role: 'supervisor',
   level: 1,
   username: 'ali ali',
-  password: '777',
+  password: DEFAULT_USER_PASSWORD,
   nameAr: 'علي علي',
   nameEn: 'Ali Ali',
   regions: [...ALL_REGION_IDS],
@@ -296,7 +298,7 @@ export function createSeedState() {
       nameEn: 'Sheikh Abdullah Al-Mansour',
       specialty: 'إجازة برواية حفص',
       username: 'abdullah',
-      password: '123',
+      password: DEFAULT_USER_PASSWORD,
       email: 'abdullah@itqan.org',
       whatsapp: '+966501112233',
     },
@@ -307,7 +309,7 @@ export function createSeedState() {
       nameEn: 'Ustadha Fatimah Al-Zahrani',
       specialty: 'إجازة في التجويد والقراءات',
       username: 'fatimah',
-      password: '123',
+      password: DEFAULT_USER_PASSWORD,
       email: 'fatimah@itqan.org',
       whatsapp: '+966502223344',
     },
@@ -346,7 +348,7 @@ export function createSeedState() {
       circleId: 'c1',
       stage: 'secondary_uni',
       username: 'omar',
-      password: '123',
+      password: DEFAULT_USER_PASSWORD,
       email: 'omar@itqan.org',
       whatsapp: '+966551110001',
       parentEmail: 'parent.omar@itqan.org',
@@ -365,7 +367,7 @@ export function createSeedState() {
       circleId: 'c2',
       stage: 'secondary_uni',
       username: 'maryam',
-      password: '123',
+      password: DEFAULT_USER_PASSWORD,
       email: 'maryam@itqan.org',
       whatsapp: '+966551110002',
       parentEmail: 'parent.maryam@itqan.org',
@@ -384,7 +386,7 @@ export function createSeedState() {
       circleId: 'c1',
       stage: 'intermediate',
       username: 'yusuf',
-      password: '123',
+      password: DEFAULT_USER_PASSWORD,
       email: 'yusuf@itqan.org',
       whatsapp: '+966551110003',
       parentEmail: 'parent.yusuf@itqan.org',
@@ -403,7 +405,7 @@ export function createSeedState() {
       circleId: 'c2',
       stage: 'intermediate',
       username: 'sarah',
-      password: '123',
+      password: DEFAULT_USER_PASSWORD,
       email: 'sarah@itqan.org',
       whatsapp: '+966551110004',
       parentEmail: 'parent.sarah@itqan.org',
@@ -422,7 +424,7 @@ export function createSeedState() {
       circleId: 'c1',
       stage: 'primary',
       username: 'abdullah_s',
-      password: '123',
+      password: DEFAULT_USER_PASSWORD,
       email: 'abdullah.s@itqan.org',
       whatsapp: '+966551110005',
       parentEmail: 'parent.abdullah@itqan.org',
@@ -666,7 +668,7 @@ export function normalizeState(state) {
           nameEn: c.teacherEn || c.teacherAr,
           specialty: '',
           username: slugifyUser(c.teacherEn, `teacher${idx + 1}`),
-          password: '123',
+          password: DEFAULT_USER_PASSWORD,
           email: '',
           whatsapp: '',
           active: true,
@@ -682,7 +684,7 @@ export function normalizeState(state) {
       ...t,
       level: 3,
       username: t.username || slugifyUser(t.nameEn, `teacher${idx + 1}`),
-      password: t.password || '123',
+      password: t.password || DEFAULT_USER_PASSWORD,
       email: t.email || '',
       whatsapp: t.whatsapp || '',
       active: t.active !== false,
@@ -731,7 +733,7 @@ export function normalizeState(state) {
       ...s,
       stage: s.stage || 'primary',
       username: s.username || slugifyUser(s.nameEn, `student${idx + 1}`),
-      password: s.password || '123',
+      password: s.password || DEFAULT_USER_PASSWORD,
       email: s.email || '',
       whatsapp: s.whatsapp || '',
       parentEmail: s.parentEmail || '',
@@ -1071,7 +1073,7 @@ export function getScopedData(state, authUser, selectedCircleId = null) {
 
 // -------- Entity CRUD Helpers (3 Levels + Circles + Students + Exams + Requests) --------
 
-export function addSupervisor(state, { level = 2, nameAr, nameEn, username = '', password = '777', regions = ['center'], email = '', whatsapp = '', permissions = null }) {
+export function addSupervisor(state, { level = 2, nameAr, nameEn, username = '', password = DEFAULT_USER_PASSWORD, regions = ['center'], email = '', whatsapp = '', permissions = null }) {
   state.supervisors = state.supervisors || [];
   const lvl = Number(level) === 1 ? 1 : 2;
   const catId = lvl === 1 ? 'top_supervisor' : 'regional_supervisor';
@@ -1083,7 +1085,7 @@ export function addSupervisor(state, { level = 2, nameAr, nameEn, username = '',
     nameAr: String(nameAr || '').trim(),
     nameEn: String(nameEn || nameAr || '').trim(),
     username: String(username || '').trim() || slugifyUser(nameEn || nameAr, `sup${state.supervisors.length + 1}`),
-    password: String(password || '777').trim(),
+    password: String(password || DEFAULT_USER_PASSWORD).trim(),
     regions: Array.from(new Set(regList)),
     email: String(email || '').trim(),
     whatsapp: String(whatsapp || '').trim(),
@@ -1362,7 +1364,7 @@ export function updateUserPermissionsAndRole(state, actor, { entityType, id, tar
   return { ok: false, reason: 'invalid_entity' };
 }
 
-export function addTeacher(state, { nameAr, nameEn, specialty = '', username = '', password = '123', email = '', whatsapp = '', permissions = null }) {
+export function addTeacher(state, { nameAr, nameEn, specialty = '', username = '', password = DEFAULT_USER_PASSWORD, email = '', whatsapp = '', permissions = null }) {
   const teacher = {
     id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
     level: 3,
@@ -1370,7 +1372,7 @@ export function addTeacher(state, { nameAr, nameEn, specialty = '', username = '
     nameEn: (nameEn || nameAr).trim(),
     specialty: specialty.trim(),
     username: username.trim() || slugifyUser(nameEn || nameAr, `teacher${state.teachers.length + 1}`),
-    password: String(password || '123').trim(),
+    password: String(password || DEFAULT_USER_PASSWORD).trim(),
     email: String(email || '').trim(),
     whatsapp: String(whatsapp || '').trim(),
     active: true,
@@ -1547,7 +1549,7 @@ export function addStudent(
     stage = 'primary',
     currentJuz = 30,
     username = '',
-    password = '123',
+    password = DEFAULT_USER_PASSWORD,
     email = '',
     whatsapp = '',
     parentEmail = '',
@@ -1561,7 +1563,7 @@ export function addStudent(
     circleId: circleId || state.circles[0]?.id || '',
     stage: stage || 'primary',
     username: username.trim() || slugifyUser(nameEn || nameAr, `student${state.students.length + 1}`),
-    password: String(password || '123').trim(),
+    password: String(password || DEFAULT_USER_PASSWORD).trim(),
     email: String(email || '').trim(),
     whatsapp: String(whatsapp || '').trim(),
     parentEmail: String(parentEmail || '').trim(),
@@ -2121,3 +2123,70 @@ export function flushSyncQueue(state) {
   state.lastSyncedAt = new Date().toISOString();
   return count;
 }
+
+export function resetUserPassword(state, role, id, newPassword = DEFAULT_USER_PASSWORD, actor = null) {
+  const pwd = String(newPassword || DEFAULT_USER_PASSWORD).trim();
+  if (!pwd) return { ok: false, reason: 'invalid_password' };
+  const isSelf = actor && actor.id === id && actor.role === role;
+  const actorIsSuperior = isSuperiorUser(actor);
+  const actorIsTop = isTopSupervisor(actor);
+  const actorIsReg = isRegionalSupervisor(actor);
+
+  if (role === 'supervisor') {
+    const target = (state.supervisors || []).find((s) => s.id === id);
+    if (!target) return { ok: false, reason: 'not_found' };
+    const targetIsSuperior = Number(target.level) === 0 || String(target.username || '').toLowerCase() === 'ahmad999';
+    if (targetIsSuperior && !actorIsSuperior && !isSelf) return { ok: false, reason: 'forbidden_superior' };
+    if (!isSelf && !actorIsSuperior && !actorIsTop) return { ok: false, reason: 'forbidden' };
+    target.password = pwd;
+    return { ok: true, user: target, newPassword: pwd };
+  }
+
+  if (role === 'teacher') {
+    const target = (state.teachers || []).find((t) => t.id === id);
+    if (!target) return { ok: false, reason: 'not_found' };
+    if (!isSelf && !actorIsSuperior && !actorIsTop && !actorIsReg) return { ok: false, reason: 'forbidden' };
+    target.password = pwd;
+    return { ok: true, user: target, newPassword: pwd };
+  }
+
+  if (role === 'student') {
+    const target = (state.students || []).find((st) => st.id === id);
+    if (!target) return { ok: false, reason: 'not_found' };
+    if (!isSelf && !actorIsSuperior && !actorIsTop && !actorIsReg && !canEditStudentProgress(state, actor, target.id)) {
+      return { ok: false, reason: 'forbidden' };
+    }
+    target.password = pwd;
+    return { ok: true, user: target, newPassword: pwd };
+  }
+
+  return { ok: false, reason: 'invalid_role' };
+}
+
+export function resetAllPasswordsExceptSuperior(state, newPassword = DEFAULT_USER_PASSWORD, actor = null) {
+  const pwd = String(newPassword || DEFAULT_USER_PASSWORD).trim();
+  if (!pwd) return { ok: false, count: 0, reason: 'invalid_password' };
+  if (actor && !isSuperiorUser(actor) && !isTopSupervisor(actor)) {
+    return { ok: false, count: 0, reason: 'forbidden' };
+  }
+  let count = 0;
+  for (const sup of state.supervisors || []) {
+    const isSup0 = Number(sup.level) === 0 || String(sup.username || '').trim().toLowerCase() === 'ahmad999';
+    if (isSup0) continue;
+    sup.password = pwd;
+    count += 1;
+  }
+  if (state.supervisor) {
+    state.supervisor.password = pwd;
+  }
+  for (const tr of state.teachers || []) {
+    tr.password = pwd;
+    count += 1;
+  }
+  for (const st of state.students || []) {
+    st.password = pwd;
+    count += 1;
+  }
+  return { ok: true, count, newPassword: pwd };
+}
+

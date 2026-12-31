@@ -36,7 +36,10 @@ import {
   deleteStudent,
   restoreArchivedStudent,
   permanentlyDeleteArchivedStudent,
+  DEFAULT_USER_PASSWORD,
   authenticateUser,
+  resetUserPassword,
+  resetAllPasswordsExceptSuperior,
   getScopedData,
   canEditStudentProgress,
   isSuperiorUser,
@@ -323,21 +326,21 @@ test('Multi-sheet Excel (.xlsx) & JSON Backup export/import handles Teachers, Ci
   const parsedFull = await parseImportFile('full.xlsx', fullBytes.buffer);
   assert.equal(parsedFull.sheets.length, 6);
 
-  const emptyState = { version: 4, supervisor: { username: 'ali ali', password: '777' }, teachers: [], circles: [], students: [], sessions: [], attendance: [], archivedStudents: [], syncQueue: [] };
+  const emptyState = { version: 4, supervisor: { username: 'ali ali', password: '1255' }, teachers: [], circles: [], students: [], sessions: [], attendance: [], archivedStudents: [], syncQueue: [] };
   const fullRes = importWorkbookToState(emptyState, parsedFull);
   assert.equal(fullRes.teachersAdded, state.teachers.length);
   assert.equal(fullRes.circlesAdded, state.circles.length);
   assert.equal(fullRes.studentsAdded, state.students.length);
   assert.equal(fullRes.sessionsAdded, state.sessions.length);
   assert.equal(fullRes.attendanceAdded, state.attendance.length);
-  assert.equal(emptyState.teachers.find((t) => t.username === 'abdullah')?.password, '123');
+  assert.equal(emptyState.teachers.find((t) => t.username === 'abdullah')?.password, '1255');
 });
 
 test('User authentication (Supervisor ali ali / 777 & Teacher Halaqah scoping) works securely', () => {
   const state = createSeedState();
 
   // Supervisor login: exact username 'ali ali' and password '777'
-  const sup = authenticateUser(state, 'ali ali', '777');
+  const sup = authenticateUser(state, 'ali ali', '1255');
   assert.ok(sup);
   assert.equal(sup.role, 'supervisor');
   assert.equal(authenticateUser(state, 'ali ali', 'wrong'), null);
@@ -348,7 +351,7 @@ test('User authentication (Supervisor ali ali / 777 & Teacher Halaqah scoping) w
   assert.equal(supScope.students.length, 5);
 
   // Teacher login: abdullah / 123 sees ONLY his Halaqah (c1) and its 3 students
-  const t1 = authenticateUser(state, 'abdullah', '123');
+  const t1 = authenticateUser(state, 'abdullah', '1255');
   assert.ok(t1);
   assert.equal(t1.role, 'teacher');
   const t1Scope = getScopedData(state, t1);
@@ -358,7 +361,7 @@ test('User authentication (Supervisor ali ali / 777 & Teacher Halaqah scoping) w
   assert.ok(t1Scope.students.every((s) => s.circleId === 'c1'));
 
   // Student login: omar / 123 sees ONLY himself
-  const st = authenticateUser(state, 'omar', '123');
+  const st = authenticateUser(state, 'omar', '1255');
   assert.ok(st);
   assert.equal(st.role, 'student');
   const stScope = getScopedData(state, st);
@@ -405,7 +408,7 @@ test('Quran audio file matcher links numbered/Arabic/English audio files to Sura
 
   // Teacher default own-Halaqah scoping vs cross-Halaqah browsing
   const state = createSeedState();
-  const t1 = authenticateUser(state, 'abdullah', '123');
+  const t1 = authenticateUser(state, 'abdullah', '1255');
   const ownScope = getScopedData(state, t1);
   assert.equal(ownScope.isReadOnlyView, false);
   assert.equal(ownScope.circles.length, 1);
@@ -447,7 +450,7 @@ test('3 Top Supervisors (Ali954, Ali522, Ali999 / 777) & Level 2 Regional Superv
 
   // Verify the 3 Level 1 Top Supervisors
   for (const uname of ['Ali954', 'Ali522', 'Ali999']) {
-    const u = authenticateUser(state, uname, '777');
+    const u = authenticateUser(state, uname, '1255');
     assert.ok(u, `Expected ${uname} to authenticate`);
     assert.equal(u.role, 'supervisor');
     assert.equal(u.level, 1);
@@ -485,7 +488,7 @@ test('3 Top Supervisors (Ali954, Ali522, Ali999 / 777) & Level 2 Regional Superv
 
 test('Same-circle subgroup teacher assignment, substitute recording, cross-circle block, exams, and teacher requests', () => {
   const state = createSeedState();
-  const t1 = authenticateUser(state, 'abdullah', '123');
+  const t1 = authenticateUser(state, 'abdullah', '1255');
   const t3Rec = addTeacher(state, { nameAr: 'الشيخ خالد', nameEn: 'Sheikh Khalid', username: 'khalid', password: '123', email: 'khalid@itqan.org', whatsapp: '+966509998877' });
   const t3 = authenticateUser(state, 'khalid', '123');
 
@@ -518,7 +521,7 @@ test('Same-circle subgroup teacher assignment, substitute recording, cross-circl
     t3
   );
   assert.equal(req.status, 'pending');
-  const sup954 = authenticateUser(state, 'Ali954', '777');
+  const sup954 = authenticateUser(state, 'Ali954', '1255');
   const resolved = resolveSupervisorRequest(state, req.id, 'approved', 'تمت الموافقة', sup954);
   assert.equal(resolved.ok, true);
   assert.equal(req.status, 'approved');
@@ -761,7 +764,7 @@ test('Superior Admin (ahmad999/999) exclusive dev tools, category colors, permis
   assert.equal(hasPermission(supUser, 'canAccessDevTools'), true);
 
   // 2. Level 1 Top Supervisor is an Admin User but NEVER has dev tools access
-  const topSup = authenticateUser(state, 'Ali954', '777');
+  const topSup = authenticateUser(state, 'Ali954', '1255');
   assert.ok(topSup);
   assert.equal(topSup.level, 1);
   assert.equal(isSuperiorUser(topSup), false);
@@ -943,13 +946,36 @@ test('All 114 Surahs include exact Madinah Mushaf Ayah counts summing to 6,236',
   }
 });
 
+test('Default passwords are 1255 except ahmad999 (999) and password reset helpers enforce RBAC', () => {
+  const state = createSeedState();
+  assert.equal(DEFAULT_USER_PASSWORD, '1255');
+  const ahmad = authenticateUser(state, 'ahmad999', '999');
+  assert.ok(ahmad);
+  const ali954 = authenticateUser(state, 'Ali954', '1255');
+  assert.ok(ali954);
+  const t1 = authenticateUser(state, 'abdullah', '1255');
+  assert.ok(t1);
+  const st1 = authenticateUser(state, 'omar', '1255');
+  assert.ok(st1);
 
+  // Non-superior cannot reset ahmad999
+  const blocked = resetUserPassword(state, 'supervisor', 'sup_ahmad999', '0000', ali954);
+  assert.equal(blocked.ok, false);
+  assert.ok(authenticateUser(state, 'ahmad999', '999'));
 
+  // Admin can reset individual user to custom password and back to 1255
+  const r1 = resetUserPassword(state, 'teacher', t1.id, '8899', ahmad);
+  assert.equal(r1.ok, true);
+  assert.ok(authenticateUser(state, 'abdullah', '8899'));
+  const r2 = resetUserPassword(state, 'teacher', t1.id, DEFAULT_USER_PASSWORD, ahmad);
+  assert.equal(r2.ok, true);
+  assert.ok(authenticateUser(state, 'abdullah', '1255'));
 
-
-
-
-
-
-
-
+  // Bulk reset sets everyone to 1255 except ahmad999 (stays 999)
+  resetUserPassword(state, 'student', st1.id, '4321', ahmad);
+  const bulk = resetAllPasswordsExceptSuperior(state, '1255', ahmad);
+  assert.equal(bulk.ok, true);
+  assert.ok(bulk.count >= 10);
+  assert.ok(authenticateUser(state, 'omar', '1255'));
+  assert.ok(authenticateUser(state, 'ahmad999', '999'));
+});

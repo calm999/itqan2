@@ -1,5 +1,5 @@
 // Bilingual Arabic (RTL) & English (LTR) translations
-import { APP_CONFIG } from './app-config.js?v=2.29';
+import { APP_CONFIG } from './app-config.js?v=2.30';
 
 export const I18N = {
   ar: {
@@ -26,7 +26,7 @@ export const I18N = {
     ayahSyncLabel: 'مزامنة الآية',
     importNoMatchToast: 'لم يتم العثور على صفوف طلاب مطابقة في الملف المستورد',
     importJsonBackupBtn: '📥 استيراد نسخة احتياطية (JSON)',
-    // 3-Level Workspace Architecture (V2.29)
+    // 3-Level Workspace Architecture (V2.30)
     levelBadgePrefix: 'المستوى',
     levels: {
       supervisor: {
@@ -70,6 +70,41 @@ export const I18N = {
     assistantOpenMushafNow: '📖 افتح بالمصحف',
     assistantPracticeNow: '🎙️ ابدأ التسميع',
     assistantSearchToggleBtn: '🔍 بحث وتنقل بالمصحف',
+    // Password Reset & Mobile App Install (V2.30)
+    resetPasswordBtn: '🔑 إعادة الرقم السري',
+    resetPasswordModalTitle: '🔑 إعادة تعيين الرقم السري',
+    resetToDefaultBtn: '↺ إعادة للافتراضي (1255)',
+    customNewPasswordLabel: 'أو أدخل رقماً سرياً جديداً',
+    saveNewPasswordBtn: '✓ حفظ الرقم السري الجديد',
+    passwordResetToast: 'تم إعادة تعيين الرقم السري لـ {name} إلى ({pwd}) ✓',
+    resetAllPasswordsBtn: '↺ توحيد كل الأرقام السرية (1255)',
+    resetAllPasswordsConfirm: 'هل تريد إعادة تعيين الرقم السري لجميع المستخدمين (ما عدا ahmad999) إلى 1255؟',
+    resetAllPasswordsToast: 'تم تحديث الرقم السري لـ {count} مستخدماً إلى 1255 (باستثناء ahmad999) ✓',
+    changeMyPasswordBtn: '🔑 تغيير الرقم السري',
+    changeMyPasswordTitle: '🔑 تغيير رقمي السري',
+    currentPasswordLabel: 'الرقم السري الحالي',
+    newPasswordLabel: 'الرقم السري الجديد',
+    confirmPasswordLabel: 'تأكيد الرقم السري الجديد',
+    wrongCurrentPasswordToast: 'الرقم السري الحالي غير صحيح',
+    passwordMismatchToast: 'الرقم السري الجديد وتأكيده غير متطابقين',
+    myPasswordChangedToast: 'تم تغيير رقمك السري بنجاح ✓',
+    forgotPasswordBtn: '🔑 نسيت / إعادة الرقم السري؟',
+    forgotPasswordTitle: '🔑 طلب إعادة تعيين الرقم السري',
+    forgotPasswordDesc: 'لإعادة تعيين رقمك السري إلى الرقم الافتراضي (1255)، أدخل اسم المستخدم وأرسل طلباً فورياً للمشرف عبر واتساب أو البريد:',
+    sendResetWhatsappBtn: '💬 إرسال طلب للمشرف عبر واتساب',
+    sendResetEmailBtn: '✉️ إرسال طلب للمشرف عبر البريد',
+    installAppBtn: '📲 تحميل تطبيق الجوال',
+    installAppShortBtn: '📲 تحميل التطبيق',
+    installAppModalTitle: '📲 تحميل وتثبيت تطبيق الجوال',
+    installAppSubtitle: 'ثبّت تطبيق إتقان على شاشة جوالك ليعمل كتطبيق مستقل وسريع وحتى بدون إنترنت!',
+    installNowDirectBtn: '📲 تثبيت التطبيق الآن (ضغطة واحدة)',
+    installAndroidTitle: '🤖 أجهزة أندرويد (Android — Chrome)',
+    installAndroidSteps: '1. اضغط على «تثبيت التطبيق الآن» أعلاه (أو قائمة المتصفح ⋮ في الأعلى).\n2. اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».\n3. سيظهر تطبيق إتقان على شاشة جوالك مثل أي تطبيق آخر!',
+    installIosTitle: '🍎 أجهزة آيفون وآيباد (iPhone / iPad — Safari)',
+    installIosSteps: '1. افتح الرابط في متصفح Safari.\n2. اضغط على زر المشاركة (⬆️) أسفل الشاشة.\n3. اختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen) ثم «إضافة».',
+    installAlreadyInstalledBadge: '✅ التطبيق مثبّت ويعمل كبرنامج مستقل على جهازك',
+    copyAppLinkBtn: '🔗 نسخ رابط التطبيق',
+    appLinkCopiedToast: 'تم نسخ رابط التطبيق ✓',
     // Login & Accounts
     loginTitle: `تسجيل الدخول إلى منصة ${APP_CONFIG.brandAr}`,
     loginSubtitle: 'سجّل الدخول بحساب المشرف أو المعلم للوصول مباشرة إلى حلقتك وطلابك',
@@ -762,7 +797,7 @@ export const I18N = {
     ayahSyncLabel: 'Ayah Sync',
     importNoMatchToast: 'No matching student rows found in the imported file',
     importJsonBackupBtn: '📥 Import JSON Backup',
-    // 3-Level Workspace Architecture (V2.29)
+    // 3-Level Workspace Architecture (V2.30)
     levelBadgePrefix: 'Level',
     levels: {
       supervisor: {
@@ -806,6 +841,41 @@ export const I18N = {
     assistantOpenMushafNow: '📖 Open Mushaf',
     assistantPracticeNow: '🎙️ Practice Now',
     assistantSearchToggleBtn: '🔍 Search & Jump in Mushaf',
+    // Password Reset & Mobile App Install (V2.30)
+    resetPasswordBtn: '🔑 Reset Password',
+    resetPasswordModalTitle: '🔑 Reset User Password',
+    resetToDefaultBtn: '↺ Reset to Default (1255)',
+    customNewPasswordLabel: 'Or enter a custom new password',
+    saveNewPasswordBtn: '✓ Save New Password',
+    passwordResetToast: 'Password for {name} reset to ({pwd}) ✓',
+    resetAllPasswordsBtn: '↺ Reset All Passwords (1255)',
+    resetAllPasswordsConfirm: 'Reset passwords for all users (except ahmad999) to 1255?',
+    resetAllPasswordsToast: 'Updated passwords for {count} users to 1255 (excluding ahmad999) ✓',
+    changeMyPasswordBtn: '🔑 Change Password',
+    changeMyPasswordTitle: '🔑 Change My Password',
+    currentPasswordLabel: 'Current Password',
+    newPasswordLabel: 'New Password',
+    confirmPasswordLabel: 'Confirm New Password',
+    wrongCurrentPasswordToast: 'Current password is incorrect',
+    passwordMismatchToast: 'New password and confirmation do not match',
+    myPasswordChangedToast: 'Your password has been updated ✓',
+    forgotPasswordBtn: '🔑 Forgot / Reset Password?',
+    forgotPasswordTitle: '🔑 Request Password Reset',
+    forgotPasswordDesc: 'To reset your password back to default (1255), enter your username and send a 1-tap request to the Supervisor via WhatsApp or Email:',
+    sendResetWhatsappBtn: '💬 Request via WhatsApp',
+    sendResetEmailBtn: '✉️ Request via Email',
+    installAppBtn: '📲 Install Mobile App',
+    installAppShortBtn: '📲 Install App',
+    installAppModalTitle: '📲 Install Mobile App',
+    installAppSubtitle: 'Install Itqan on your phone home screen to run as a fast standalone app — even offline!',
+    installNowDirectBtn: '📲 Install App Now (1-Tap)',
+    installAndroidTitle: '🤖 Android (Chrome / Edge)',
+    installAndroidSteps: '1. Tap "Install App Now" above (or browser menu ⋮ at top).\n2. Tap "Install app" or "Add to Home screen".\n3. Itqan will appear on your home screen like a native app!',
+    installIosTitle: '🍎 iPhone & iPad (Safari)',
+    installIosSteps: '1. Open the app URL in Safari.\n2. Tap the Share icon (⬆️) at the bottom.\n3. Tap "Add to Home Screen" then "Add".',
+    installAlreadyInstalledBadge: '✅ App is installed and running in standalone mode',
+    copyAppLinkBtn: '🔗 Copy App Link',
+    appLinkCopiedToast: 'App link copied ✓',
     // Login & Accounts
     loginTitle: `Sign In to ${APP_CONFIG.brandEn} Circle Manager`,
     loginSubtitle: 'Sign in as Supervisor, Teacher, or Student to open your assigned Halaqah directly',
