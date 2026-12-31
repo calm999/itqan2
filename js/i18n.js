@@ -1,5 +1,5 @@
 // Bilingual Arabic (RTL) & English (LTR) translations
-import { APP_CONFIG } from './app-config.js?v=2.31';
+import { APP_CONFIG } from './app-config.js?v=2.32';
 
 export const I18N = {
   ar: {
@@ -26,7 +26,7 @@ export const I18N = {
     ayahSyncLabel: 'مزامنة الآية',
     importNoMatchToast: 'لم يتم العثور على صفوف طلاب مطابقة في الملف المستورد',
     importJsonBackupBtn: '📥 استيراد نسخة احتياطية (JSON)',
-    // 3-Level Workspace Architecture (V2.31)
+    // 3-Level Workspace Architecture (V2.32)
     levelBadgePrefix: 'المستوى',
     levels: {
       supervisor: {
@@ -70,7 +70,7 @@ export const I18N = {
     assistantOpenMushafNow: '📖 افتح بالمصحف',
     assistantPracticeNow: '🎙️ ابدأ التسميع',
     assistantSearchToggleBtn: '🔍 بحث وتنقل بالمصحف',
-    // Password Reset & Mobile App Install (V2.31)
+    // Password Reset & Mobile App Install (V2.32)
     resetPasswordBtn: '🔑 إعادة الرقم السري',
     resetPasswordModalTitle: '🔑 إعادة تعيين الرقم السري',
     resetToDefaultBtn: '↺ إعادة للافتراضي (1255)',
@@ -136,6 +136,24 @@ export const I18N = {
     activityCatData: 'تصدير واستيراد',
     activityCatStudent: 'نشاط الطالب',
     activityCatGeneral: 'عام',
+    // Tajweed Lessons (Teacher & Student)
+    tabTajweed: 'التجويد',
+    teacherModeTajweed: '🎙️ التجويد',
+    tajweedHeroTitle: '🎙️ دروس التجويد المبسّطة بالأمثلة القرآنية',
+    tajweedHeroSub: 'شرح منسّق ومبسّط جدًا لأهم أحكام التلاوة مع الحروف والأمثلة القرآنية وإمكانية الاستماع لكل مثال أو فتحه في المصحف.',
+    tajweedSearchPlaceholder: 'ابحث عن حكم أو حرف (مثل: إقلاب، قلقلة، مد)...',
+    tajweedLettersLabel: 'حروف الحكم:',
+    tajweedHowToLabel: '✅ كيف نطبّقها ببساطة؟',
+    tajweedMistakeLabel: '⚠️ خطأ شائع انتبه له:',
+    tajweedExamplesLabel: '📖 أمثلة قرآنية تطبيقية:',
+    tajweedListenBtn: '🔊 استمع',
+    tajweedPlayingBtn: '⏹️ إيقاف',
+    tajweedOpenMushafBtn: '📖 المصحف',
+    tajweedExpandAllBtn: 'فتح الكل',
+    tajweedCollapseAllBtn: 'طيّ الكل',
+    tajweedEmptyState: 'لا توجد دروس مطابقة للبحث الحالي.',
+    assistantActionTajweedTitle: 'دروس التجويد المبسّطة',
+    assistantActionTajweedSub: '9 دروس منسّقة بالأمثلة القرآنية والاستماع الفوري',
     // Login & Accounts
     loginTitle: `تسجيل الدخول إلى منصة ${APP_CONFIG.brandAr}`,
     loginSubtitle: 'سجّل الدخول بحساب المشرف أو المعلم للوصول مباشرة إلى حلقتك وطلابك',
@@ -828,7 +846,7 @@ export const I18N = {
     ayahSyncLabel: 'Ayah Sync',
     importNoMatchToast: 'No matching student rows found in the imported file',
     importJsonBackupBtn: '📥 Import JSON Backup',
-    // 3-Level Workspace Architecture (V2.31)
+    // 3-Level Workspace Architecture (V2.32)
     levelBadgePrefix: 'Level',
     levels: {
       supervisor: {
@@ -872,7 +890,7 @@ export const I18N = {
     assistantOpenMushafNow: '📖 Open Mushaf',
     assistantPracticeNow: '🎙️ Practice Now',
     assistantSearchToggleBtn: '🔍 Search & Jump in Mushaf',
-    // Password Reset & Mobile App Install (V2.31)
+    // Password Reset & Mobile App Install (V2.32)
     resetPasswordBtn: '🔑 Reset Password',
     resetPasswordModalTitle: '🔑 Reset User Password',
     resetToDefaultBtn: '↺ Reset to Default (1255)',
@@ -938,6 +956,24 @@ export const I18N = {
     activityCatData: 'Export / Import',
     activityCatStudent: 'Student Activity',
     activityCatGeneral: 'General',
+    // Tajweed Lessons (Teacher & Student)
+    tabTajweed: 'Tajweed',
+    teacherModeTajweed: '🎙️ Tajweed',
+    tajweedHeroTitle: '🎙️ Simplified Tajweed Lessons with Quranic Examples',
+    tajweedHeroSub: 'Clear, bite-sized rules of Quranic recitation with key letters, real Quranic examples, instant Ayah audio playback, and Mushaf jump.',
+    tajweedSearchPlaceholder: 'Search a rule or letter (e.g. Iqlab, Qalqalah, Madd)...',
+    tajweedLettersLabel: 'Rule Letters:',
+    tajweedHowToLabel: '✅ How to Apply Simply:',
+    tajweedMistakeLabel: '⚠️ Common Mistake to Avoid:',
+    tajweedExamplesLabel: '📖 Quranic Examples:',
+    tajweedListenBtn: '🔊 Listen',
+    tajweedPlayingBtn: '⏹️ Stop',
+    tajweedOpenMushafBtn: '📖 Mushaf',
+    tajweedExpandAllBtn: 'Expand All',
+    tajweedCollapseAllBtn: 'Collapse All',
+    tajweedEmptyState: 'No Tajweed lessons match your current search.',
+    assistantActionTajweedTitle: 'Simplified Tajweed Lessons',
+    assistantActionTajweedSub: '9 clear lessons with Quranic examples & instant audio',
     // Login & Accounts
     loginTitle: `Sign In to ${APP_CONFIG.brandEn} Circle Manager`,
     loginSubtitle: 'Sign in as Supervisor, Teacher, or Student to open your assigned Halaqah directly',

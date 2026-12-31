@@ -1,4 +1,4 @@
-import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.31';
+import { JUZ_LIST, SURAHS, getSurah, getSurahsInJuz, pageToJuz } from './quran-data.js?v=2.32';
 import {
   MISTAKE_WEIGHTS,
   calcWeightedMistakes,
@@ -11,8 +11,8 @@ import {
   encodeParentSnapshot,
   decodeParentSnapshot,
   getMasteryBand,
-} from './analytics.js?v=2.31';
-import { t, formatDate } from './i18n.js?v=2.31';
+} from './analytics.js?v=2.32';
+import { t, formatDate } from './i18n.js?v=2.32';
 import {
   DEFAULT_USER_PASSWORD,
   REGIONS,
@@ -80,7 +80,7 @@ import {
   logUserActivity,
   clearActivityLogs,
   summarizeActivityByUser,
-} from './storage.js?v=2.31';
+} from './storage.js?v=2.32';
 import {
   STAGES,
   getStageLabel,
@@ -95,7 +95,12 @@ import {
   importWorkbookToState,
   rowsToTsv,
   bytesToBase64,
-} from './excel-io.js?v=2.31';
+} from './excel-io.js?v=2.32';
+import {
+  TAJWEED_CATEGORIES,
+  TAJWEED_LESSONS,
+  filterTajweedLessons,
+} from './tajweed-data.js?v=2.32';
 import {
   EXPECTED_QURAN_SHA256,
   QURAN_RECITERS,
@@ -111,7 +116,7 @@ import {
   estimateAyahAtProgress,
   estimateProgressForAyah,
   getNextAyahInMushaf,
-} from './mushaf.js?v=2.31';
+} from './mushaf.js?v=2.32';
 import {
   SUPABASE_SETUP_SQL,
   loadCloudConfig,
@@ -120,7 +125,7 @@ import {
   encodeCloudSyncLink,
   decodeCloudSyncToken,
   createCloudSyncController,
-} from './cloud-sync.js?v=2.31';
+} from './cloud-sync.js?v=2.32';
 import {
   GITHUB_BACKUP_WORKFLOW_YAML,
   getLocalTodayDateStr,
@@ -140,17 +145,17 @@ import {
   buildDailyBackupEmailSummary,
   sendBackupViaWebhookOrEmailJS,
   recordBackupLog,
-} from './backup.js?v=2.31';
+} from './backup.js?v=2.32';
 import {
   normalizeQuranWord,
   buildPageWordStream,
   alignRecitationToPage,
   isSpeechRecognitionSupported,
   createSpeechListener,
-} from './recitation-listener.js?v=2.31';
-import { APP_CONFIG } from './app-config.js?v=2.31';
+} from './recitation-listener.js?v=2.32';
+import { APP_CONFIG } from './app-config.js?v=2.32';
 
-const APP_VERSION = 'V2.31';
+const APP_VERSION = 'V2.32';
 const AUTH_KEY = APP_CONFIG.authKey;
 const IS_LOCAL_HOST = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|::1)$/.test(location.hostname);
 const THEME_LIST = [
@@ -223,6 +228,11 @@ const ui = {
   activityUserFilter: 'all',
   activityCategoryFilter: 'all',
   activitySearch: '',
+  tajweedCategory: 'all',
+  tajweedSearch: '',
+  tajweedExpandedIds: ['izhar'],
+  tajweedPlayingKey: '',
+  _tajweedAudio: null,
   parentShowRecitations: false,
   studentRecordTab: 'overview', // 'overview' | 'sessions' | 'mistakes' | 'exams'
   studentRecordShowLogin: false,
@@ -2507,6 +2517,140 @@ function renderSimpleTeacherMode({ scoped, visibleStudents, stageCounts, todayAt
   `;
 }
 
+// ---------------- SIMPLIFIED TAJWEED LESSONS (TEACHER & STUDENT) ----------------
+
+function renderTajweedLessonsView(context = 'student') {
+  const isAr = ui.lang === 'ar';
+  const lessons = filterTajweedLessons(ui.tajweedSearch, ui.tajweedCategory);
+  const expandedSet = new Set(Array.isArray(ui.tajweedExpandedIds) ? ui.tajweedExpandedIds : ['izhar']);
+  const pShort = t(ui.lang, 'pageShort');
+
+  return `
+    <div class="stack-md" id="tajweed-lessons-section" data-tajweed-context="${escapeHtml(context)}">
+      <div class="tajweed-hero">
+        <h2 class="tajweed-hero-title">${escapeHtml(t(ui.lang, 'tajweedHeroTitle'))}</h2>
+        <p class="tajweed-hero-sub">${escapeHtml(t(ui.lang, 'tajweedHeroSub'))}</p>
+      </div>
+
+      <div class="card" style="padding: 12px 14px;">
+        <div class="app-search-row" style="margin-bottom: 10px;">
+          <input type="search" id="tajweed-search-input" class="app-search-input" placeholder="🔍 ${escapeHtml(t(ui.lang, 'tajweedSearchPlaceholder'))}" value="${escapeHtml(ui.tajweedSearch || '')}" />
+          <button type="button" class="btn btn-sm" id="tajweed-expand-all-btn" style="flex-shrink:0;">${escapeHtml(t(ui.lang, 'tajweedExpandAllBtn'))}</button>
+          <button type="button" class="btn btn-sm" id="tajweed-collapse-all-btn" style="flex-shrink:0;">${escapeHtml(t(ui.lang, 'tajweedCollapseAllBtn'))}</button>
+        </div>
+
+        <div class="app-pill-strip">
+          ${TAJWEED_CATEGORIES.map((cat) => {
+            const active = ui.tajweedCategory === cat.id;
+            const cnt = cat.id === 'all' ? TAJWEED_LESSONS.length : TAJWEED_LESSONS.filter((l) => l.category === cat.id).length;
+            return `<button type="button" class="btn btn-sm ${active ? 'btn-primary' : ''}" data-tajweed-cat="${cat.id}">
+              ${cat.icon} ${escapeHtml(isAr ? cat.labelAr : cat.labelEn)} (${cnt})
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
+
+      ${
+        lessons.length === 0
+          ? `<div class="card" style="text-align:center; padding:24px 16px;"><p class="muted" style="margin:0;">${escapeHtml(t(ui.lang, 'tajweedEmptyState'))}</p></div>`
+          : `<div class="tajweed-lesson-list">
+              ${lessons
+                .map((lesson) => {
+                  const isOpen = expandedSet.has(lesson.id) || Boolean(String(ui.tajweedSearch || '').trim());
+                  const title = isAr ? lesson.titleAr : lesson.titleEn;
+                  const summary = isAr ? lesson.summaryAr : lesson.summaryEn;
+                  const levelLbl = isAr ? lesson.levelAr : lesson.levelEn;
+                  const mnemonic = isAr ? lesson.mnemonicAr : lesson.mnemonicEn;
+                  const howTo = isAr ? lesson.howToAr : lesson.howToEn;
+                  const mistake = isAr ? lesson.mistakeAr : lesson.mistakeEn;
+
+                  return `
+                    <article class="tajweed-card" style="border-inline-start: 4px solid ${escapeHtml(lesson.color)};" data-tajweed-lesson-id="${lesson.id}">
+                      <button type="button" class="tajweed-card-head" data-tajweed-toggle="${lesson.id}" aria-expanded="${isOpen ? 'true' : 'false'}">
+                        <div class="tajweed-card-title-wrap">
+                          <div class="row-wrap" style="gap:6px; align-items:center;">
+                            <span class="tajweed-card-title" style="color:${escapeHtml(lesson.color)};">${escapeHtml(title)}</span>
+                            <span style="padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; color:${escapeHtml(lesson.color)}; background:${escapeHtml(lesson.bgColor)};">${escapeHtml(levelLbl)}</span>
+                          </div>
+                          <div class="tajweed-card-brief">${escapeHtml(summary)}</div>
+                        </div>
+                        <span class="tajweed-chevron">${isOpen ? '▲' : '▼'}</span>
+                      </button>
+
+                      ${
+                        isOpen
+                          ? `<div class="tajweed-card-body">
+                               <div class="tajweed-rule-box" style="background:${escapeHtml(lesson.bgColor)}; color:${escapeHtml(lesson.color)};">
+                                 💡 ${escapeHtml(mnemonic)}
+                               </div>
+
+                               <div>
+                                 <div style="font-size:12.5px; font-weight:800; margin-bottom:6px; color:var(--text-muted);">${escapeHtml(t(ui.lang, 'tajweedLettersLabel'))}</div>
+                                 <div class="tajweed-letters-wrap">
+                                   ${(lesson.letters || [])
+                                     .map(
+                                       (lt) =>
+                                         `<span class="tajweed-letter-chip" style="color:${escapeHtml(lesson.color)}; background:${escapeHtml(lesson.bgColor)};">${escapeHtml(lt)}</span>`
+                                     )
+                                     .join('')}
+                                 </div>
+                               </div>
+
+                               <div class="tajweed-tips-grid">
+                                 <div class="tajweed-tip-box">
+                                   <strong style="display:block; margin-bottom:3px; color:var(--primary);">${escapeHtml(t(ui.lang, 'tajweedHowToLabel'))}</strong>
+                                   <span>${escapeHtml(howTo)}</span>
+                                 </div>
+                                 <div class="tajweed-tip-box is-warn">
+                                   <strong style="display:block; margin-bottom:3px; color:#b45309;">${escapeHtml(t(ui.lang, 'tajweedMistakeLabel'))}</strong>
+                                   <span>${escapeHtml(mistake)}</span>
+                                 </div>
+                               </div>
+
+                               <div>
+                                 <div style="font-size:12.5px; font-weight:800; margin-bottom:6px; color:var(--text-muted);">${escapeHtml(t(ui.lang, 'tajweedExamplesLabel'))}</div>
+                                 <div class="tajweed-examples-grid">
+                                   ${(lesson.examples || [])
+                                     .map((ex) => {
+                                       const key = `${ex.surahNum}:${ex.ayahNum}`;
+                                       const isPlaying = ui.tajweedPlayingKey === key;
+                                       const surahName = isAr ? `سورة ${ex.surahAr}` : ex.surahEn;
+                                       const note = isAr ? ex.noteAr : ex.noteEn;
+                                       return `
+                                         <div class="tajweed-example-card">
+                                           <div class="tajweed-example-quran" dir="rtl">${escapeHtml(ex.arabic)}</div>
+                                           <span class="tajweed-example-focus" style="color:${escapeHtml(lesson.color)}; background:${escapeHtml(lesson.bgColor)};">🎯 ${escapeHtml(ex.focus)}</span>
+                                           <div class="tajweed-example-note">${escapeHtml(note)}</div>
+                                           <div class="tajweed-example-footer">
+                                             <span class="muted" style="font-size:11.5px; font-weight:700;">${escapeHtml(surahName)} · ${ex.ayahNum} (${escapeHtml(pShort)} ${ex.page})</span>
+                                             <div class="row-wrap" style="gap:5px;">
+                                               <button type="button" class="btn btn-sm ${isPlaying ? 'btn-gold' : 'btn-primary'}" style="padding:4px 9px; font-size:11.5px; min-height:32px;" data-tajweed-play-ayah="${key}">
+                                                 ${escapeHtml(t(ui.lang, isPlaying ? 'tajweedPlayingBtn' : 'tajweedListenBtn'))}
+                                               </button>
+                                               <button type="button" class="btn btn-sm" style="padding:4px 9px; font-size:11.5px; min-height:32px;" data-tajweed-open-page="${ex.page}" data-tajweed-ctx="${escapeHtml(context)}">
+                                                 ${escapeHtml(t(ui.lang, 'tajweedOpenMushafBtn'))}
+                                               </button>
+                                             </div>
+                                           </div>
+                                         </div>
+                                       `;
+                                     })
+                                     .join('')}
+                                 </div>
+                               </div>
+                             </div>`
+                          : ''
+                      }
+                    </article>
+                  `;
+                })
+                .join('')}
+            </div>`
+      }
+    </div>
+  `;
+}
+
 function renderTeacherView() {
   const scoped = getScope();
   const isTeacher = ui.authUser.role === 'teacher';
@@ -2539,7 +2683,8 @@ function renderTeacherView() {
   const selectedCircle = selectedStudent ? getCircle(selectedStudent.circleId) : null;
   const selectedSubTeacher = selectedCircle && selectedStudent ? getSubgroupTeacher(selectedCircle, selectedStudent.stage || 'primary') : null;
   const isSubstituteMode = isTeacher && selectedStudent && selectedSubTeacher && selectedSubTeacher.id !== ui.authUser.id;
-  const isSimpleMode = ui.teacherMode !== 'advanced';
+  const isTajweedMode = ui.teacherMode === 'tajweed';
+  const isSimpleMode = !isTajweedMode && ui.teacherMode !== 'advanced';
 
   const activeSubTab =
     ui.teacherSubTab === 'logger' && (isReadOnlyOther || !selectedStudent)
@@ -2628,18 +2773,21 @@ function renderTeacherView() {
         </div>
       </div>
 
-      <!-- 2-Option Teacher Interface Switcher: Simple vs Advanced -->
-      <div class="mode-switch-bar no-print" role="tablist" aria-label="Teacher View Mode">
+      <!-- 3-Option Teacher Interface Switcher: Simple | Advanced | Tajweed -->
+      <div class="mode-switch-bar is-3col no-print" role="tablist" aria-label="Teacher View Mode">
         <button type="button" class="mode-switch-btn ${isSimpleMode ? 'active' : ''}" data-teacher-mode="simple">
           ${escapeHtml(t(ui.lang, 'teacherModeSimple'))}
         </button>
-        <button type="button" class="mode-switch-btn ${!isSimpleMode ? 'active' : ''}" data-teacher-mode="advanced">
+        <button type="button" class="mode-switch-btn ${!isSimpleMode && !isTajweedMode ? 'active' : ''}" data-teacher-mode="advanced">
           ${escapeHtml(t(ui.lang, 'teacherModeAdvanced'))}
+        </button>
+        <button type="button" class="mode-switch-btn ${isTajweedMode ? 'active' : ''}" data-teacher-mode="tajweed">
+          ${escapeHtml(t(ui.lang, 'teacherModeTajweed'))}
         </button>
       </div>
 
       ${
-        isReadOnlyOther
+        isReadOnlyOther && !isTajweedMode
           ? `<div style="padding: 9px 12px; border-radius: 12px; border: 1px solid var(--gold); background: var(--gold-soft); font-size: 12.5px; font-weight: 600;">
                👁 ${escapeHtml(t(ui.lang, 'otherCircleBanner', { circle: activeCircleObj ? getCircleName(activeCircleObj) : t(ui.lang, 'allCircles') }))}
              </div>`
@@ -2647,9 +2795,11 @@ function renderTeacherView() {
       }
 
       ${
-        isSimpleMode
-          ? renderSimpleTeacherMode({ scoped, visibleStudents, stageCounts, todayAtt, activeCircles, ownCircleIds, isTeacher, isReadOnlyOther })
-          : `
+        isTajweedMode
+          ? renderTajweedLessonsView('teacher')
+          : isSimpleMode
+            ? renderSimpleTeacherMode({ scoped, visibleStudents, stageCounts, todayAtt, activeCircles, ownCircleIds, isTeacher, isReadOnlyOther })
+            : `
       <!-- ADVANCED MODE: 3-Tab Segmented Switcher -->
       <div class="app-seg-tabs no-print" role="tablist">
         <button type="button" class="app-seg-tab ${activeSubTab === 'students' ? 'active' : ''}" data-teacher-subtab="students">
@@ -4363,13 +4513,16 @@ function renderStudentView() {
         </div>
       </div>
 
-      <!-- Level 3 Smart Assistant 5-Tab Switcher -->
+      <!-- Level 3 Smart Assistant Switcher (incl. Tajweed) -->
       <div class="app-seg-tabs no-print" role="tablist">
         <button type="button" class="app-seg-tab ${activeTab === 'assistant' ? 'active' : ''}" data-student-subtab="assistant">
           <span>✨ ${escapeHtml(t(ui.lang, 'tabSmartAssistant'))}</span>
         </button>
         <button type="button" class="app-seg-tab ${activeTab === 'mushaf' ? 'active' : ''}" data-student-subtab="mushaf">
           <span>📖 ${escapeHtml(t(ui.lang, 'tabMushafSmart'))}</span>
+        </button>
+        <button type="button" class="app-seg-tab ${activeTab === 'tajweed' ? 'active' : ''}" data-student-subtab="tajweed">
+          <span>🎙️ ${escapeHtml(t(ui.lang, 'tabTajweed'))}</span>
         </button>
         <button type="button" class="app-seg-tab ${activeTab === 'map' ? 'active' : ''}" data-student-subtab="map">
           <span>🗺️ ${escapeHtml(t(ui.lang, 'tabJuzMap'))}</span>
@@ -4403,7 +4556,7 @@ function renderStudentView() {
           </div>
         </div>
 
-        <!-- 3 One-Tap Smart Study Actions -->
+        <!-- One-Tap Smart Study Actions -->
         <div class="assistant-action-grid">
           <button type="button" class="assistant-action-card" data-assistant-open-page="${studentPage}">
             <span class="assistant-action-icon">🎧</span>
@@ -4417,6 +4570,13 @@ function renderStudentView() {
             <div>
               <div class="assistant-action-title">${escapeHtml(t(ui.lang, 'assistantActionVoiceTitle'))}</div>
               <div class="assistant-action-sub">${escapeHtml(t(ui.lang, 'assistantActionVoiceSub'))}</div>
+            </div>
+          </button>
+          <button type="button" class="assistant-action-card" data-assistant-open-tajweed="1">
+            <span class="assistant-action-icon">📚</span>
+            <div>
+              <div class="assistant-action-title">${escapeHtml(t(ui.lang, 'assistantActionTajweedTitle'))}</div>
+              <div class="assistant-action-sub">${escapeHtml(t(ui.lang, 'assistantActionTajweedSub'))}</div>
             </div>
           </button>
           <button type="button" class="assistant-action-card ${totalSavedErrs > 0 ? 'is-alert' : ''}" data-assistant-open-mistakes="${savedMistakePages[0]?.page || 0}">
@@ -4524,8 +4684,10 @@ function renderStudentView() {
           })}
         </div>
       </div>`
-          : activeTab === 'map'
-            ? `
+          : activeTab === 'tajweed'
+            ? renderTajweedLessonsView('student')
+            : activeTab === 'map'
+              ? `
       <!-- TAB 2: 30-JUZ PROGRESS MAP & SAVED MISTAKES -->
       <div class="card">
         <div class="card-header">
@@ -7256,17 +7418,124 @@ function bindEvents() {
     await saveState(state); showToast(t(ui.lang, 'attendanceSavedToast')); render();
   });
 
-  // Teacher Mode Switcher: Simple vs Advanced
+  // Teacher Mode Switcher: Simple | Advanced | Tajweed
   document.querySelectorAll('[data-teacher-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const mode = btn.dataset.teacherMode === 'advanced' ? 'advanced' : 'simple';
+      const raw = btn.dataset.teacherMode;
+      const mode = raw === 'advanced' ? 'advanced' : raw === 'tajweed' ? 'tajweed' : 'simple';
       ui.teacherMode = mode;
-      try {
-        localStorage.setItem(`${APP_CONFIG.projectId}_teacher_mode`, mode);
-      } catch {
-        // ignore storage quota errors
+      if (mode === 'simple' || mode === 'advanced') {
+        try {
+          localStorage.setItem(`${APP_CONFIG.projectId}_teacher_mode`, mode);
+        } catch {
+          // ignore storage quota errors
+        }
       }
       render();
+    });
+  });
+
+  // Tajweed Lessons Interactive Handlers (Teacher & Student)
+  document.querySelectorAll('[data-assistant-open-tajweed]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.studentSubTab = 'tajweed';
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+
+  document.querySelectorAll('[data-tajweed-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.tajweedCategory = btn.dataset.tajweedCat || 'all';
+      render();
+    });
+  });
+
+  document.getElementById('tajweed-search-input')?.addEventListener('input', (e) => {
+    ui.tajweedSearch = e.target.value || '';
+    render();
+    const el = document.getElementById('tajweed-search-input');
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  });
+
+  document.querySelectorAll('[data-tajweed-toggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.tajweedToggle;
+      if (!id) return;
+      const list = Array.isArray(ui.tajweedExpandedIds) ? [...ui.tajweedExpandedIds] : [];
+      const idx = list.indexOf(id);
+      if (idx >= 0) list.splice(idx, 1);
+      else list.push(id);
+      ui.tajweedExpandedIds = list;
+      render();
+    });
+  });
+
+  document.getElementById('tajweed-expand-all-btn')?.addEventListener('click', () => {
+    ui.tajweedExpandedIds = TAJWEED_LESSONS.map((l) => l.id);
+    render();
+  });
+
+  document.getElementById('tajweed-collapse-all-btn')?.addEventListener('click', () => {
+    ui.tajweedExpandedIds = [];
+    render();
+  });
+
+  document.querySelectorAll('[data-tajweed-play-ayah]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.tajweedPlayAyah || '';
+      if (!key) return;
+      if (ui._tajweedAudio) {
+        try { ui._tajweedAudio.pause(); } catch {}
+        ui._tajweedAudio = null;
+      }
+      if (ui.tajweedPlayingKey === key) {
+        ui.tajweedPlayingKey = '';
+        render();
+        return;
+      }
+      const [sStr, aStr] = key.split(':');
+      const srcObj = getAyahAudioSource(Number(sStr), Number(aStr), ui.audioReciter, true);
+      if (!srcObj?.url) return;
+      const aud = new Audio(srcObj.url);
+      aud.playbackRate = Number(ui.audioSpeed) || 1;
+      ui._tajweedAudio = aud;
+      ui.tajweedPlayingKey = key;
+      aud.addEventListener('ended', () => {
+        if (ui.tajweedPlayingKey === key) {
+          ui.tajweedPlayingKey = '';
+          ui._tajweedAudio = null;
+          render();
+        }
+      });
+      aud.addEventListener('error', () => {
+        if (ui.tajweedPlayingKey === key) {
+          ui.tajweedPlayingKey = '';
+          ui._tajweedAudio = null;
+          render();
+        }
+      });
+      aud.play().catch(() => {
+        ui.tajweedPlayingKey = '';
+        ui._tajweedAudio = null;
+        render();
+      });
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-tajweed-open-page]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pageNum = Math.max(1, Math.min(604, Number(btn.dataset.tajweedOpenPage) || 1));
+      ui.studentMushafPage = pageNum;
+      ui.mushafPage = pageNum;
+      ui.role = 'student';
+      ui.studentSubTab = 'mushaf';
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   });
 

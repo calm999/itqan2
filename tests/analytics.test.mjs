@@ -1069,3 +1069,30 @@ test('Private Superior Admin Activity Log records usage, aggregates per user, en
   assert.equal(state.activityLogs.length, 0);
 });
 
+test('Simplified Tajweed lessons curriculum covers 9 core rules, filters accurately, and maps every example to exact Mushaf page', async () => {
+  const { TAJWEED_CATEGORIES, TAJWEED_LESSONS, filterTajweedLessons } = await import('../js/tajweed-data.js');
+  const mushaf = JSON.parse(fs.readFileSync(new URL('../data/quran-pages.json', import.meta.url), 'utf8'));
+  const ayahPageMap = {};
+  for (const [p, rows] of Object.entries(mushaf.pages)) {
+    for (const [s, a] of rows) ayahPageMap[`${s}:${a}`] = Number(p);
+  }
+
+  assert.equal(TAJWEED_CATEGORIES.length, 4);
+  assert.equal(TAJWEED_LESSONS.length, 9);
+  assert.equal(filterTajweedLessons('', 'noon').length, 4);
+  assert.equal(filterTajweedLessons('', 'meem').length, 2);
+  assert.equal(filterTajweedLessons('', 'qalqalah_madd').length, 3);
+  assert.ok(filterTajweedLessons('قلقلة', 'all').some((l) => l.id === 'qalqalah'));
+  assert.ok(filterTajweedLessons('إقلاب', 'all').some((l) => l.id === 'iqlab'));
+
+  for (const lesson of TAJWEED_LESSONS) {
+    assert.ok(lesson.titleAr && lesson.titleEn && lesson.summaryAr && lesson.letters.length > 0);
+    assert.ok(lesson.examples.length >= 3, `Lesson ${lesson.id} should have at least 3 examples`);
+    for (const ex of lesson.examples) {
+      const expectedPage = ayahPageMap[`${ex.surahNum}:${ex.ayahNum}`];
+      assert.equal(ex.page, expectedPage, `Example ${ex.surahNum}:${ex.ayahNum} page mismatch`);
+    }
+  }
+});
+
+
